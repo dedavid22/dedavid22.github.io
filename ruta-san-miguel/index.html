@@ -575,7 +575,7 @@ function showUnverifiedStreet(q){
   h.textContent="No hay portales de esa calle en las zonas consultadas. Amplía o desplázate por el mapa y selecciona el punto exacto.";el.appendChild(h);
  }
  let ext=document.createElement("button");ext.textContent="Buscar esta dirección en Google Maps (verificar allí)";
- ext.onclick=()=>window.open("https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q.raw+", Tenerife"),"_blank");
+ ext.onclick=()=>window.open("https://maps.apple.com/?ll="+encodeURIComponent(q.raw+", Tenerife"),"_blank");
  el.appendChild(ext);
  let close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>el.style.display="none";el.appendChild(close);
 }
@@ -1006,7 +1006,7 @@ if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.se
   function expand(text){
     const rows=[];
     for(const line of String(text||"").split(/\r?\n/)){
-      const raw=line.trim().replace(/^[\s•\-–—]+/,"").replace(/[\s\-–—]+$/,"");
+      const raw=line.trim().replace(/^[\s•\-–—]+/,"").replace(/[\s\-–—]+$/,"").replace(/(\d{1,4})\s*[-–—]\s*([A-Za-z])(?=\s*(?:[-–—/]|,|$))/g,"$1$2");
       if(!raw)continue;
       if(/\[REVISAR\]/i.test(raw)){rows.push(raw);continue}
       const m=raw.match(/^(.+?)\s+(\d{1,4}[A-Za-z]?(?:\s*[-–—/]\s*\d{1,4}[A-Za-z]?)*)(\s*,.*)?$/);
@@ -1033,21 +1033,21 @@ const pointKey=p=>Number(p.lat).toFixed(6)+","+Number(p.lon).toFixed(6);
 const dp=document.createElement("section");dp.id="daily-panel";
 dp.style.cssText="display:none;position:absolute;z-index:1250;inset:calc(120px + env(safe-area-inset-top)) 7px calc(76px + env(safe-area-inset-bottom));background:white;border-radius:14px;padding:13px;overflow:auto;box-shadow:0 4px 24px #0005";
 dp.innerHTML='<button class="close" id="daily-close">×</button><h2>📋 Ruta diaria de reparto · 3.3</h2><p class="note">Fotografía el listado. Revisa las direcciones reconocidas. Una por línea (calle y portal); puedes elegir una zona común. Elimina nombres y códigos.</p><div class="row"><button id="daily-camera">📷 Foto</button><button id="daily-gallery">Fotos</button></div><input id="daily-photo" type="file" accept="image/*" capture="environment" hidden><input id="daily-pictures" type="file" accept="image/*" hidden><label for="daily-locality" style="font-size:13px;font-weight:700">Zona del listado (si no figura en las filas)</label><select id="daily-locality" style="width:100%;margin:5px 0 8px;padding:8px;font:inherit"><option value="">Indicar localidad en cada dirección</option><option>San Miguel de Abona</option><option>Las Zocas</option><option>Aldea Blanca</option><option>El Roque</option><option>Tamaide</option><option>El Frontón</option><option>Las Chafiras</option><option>Llano del Camello</option><option>Guargacho</option><option>Oroteanda</option><option>Golf del Sur</option><option>Vilaflor</option><option>San Isidro</option></select><textarea id="daily-text" rows="6" style="width:100%;font:inherit;padding:8px" placeholder="Calle Alfonso Mejías 62, San Miguel de Abona"></textarea><p class="note" id="daily-msg" role="status"></p><div id="daily-vision-info" style="font-size:13px;margin:6px 0"></div><label style="display:block;font-size:13px;margin:8px 0"><input type="checkbox" id="daily-vision-consent"> Autorizar envío de foto a mi lector IA privado (mi ordenador, mediante conexión cifrada). Sin nombres ni códigos.</label><div class="row"><button id="daily-office">Desde Correos</button><button id="daily-gps">Desde mi GPS</button></div><p class="note" id="daily-origin"></p><div class="row"><label for="daily-expected" style="flex:1;font-size:13px;font-weight:700">Envíos de la PDA (opcional)</label><input id="daily-expected" type="number" min="1" max="200" inputmode="numeric" placeholder="35" style="max-width:95px"></div><label style="display:block;font-size:13px;margin:6px 0"><input type="checkbox" id="daily-return"> Terminar la ruta en Correos</label><label for="daily-sector" style="display:block;font-weight:700;margin-top:8px">Distribución por zonas</label><select id="daily-sector" style="width:100%;margin:5px 0;padding:8px;font:inherit"><option value="auto">Automático · completar una zona antes de otra</option><option value="Norte">Norte primero</option><option value="Sur">Sur primero</option><option value="Este">Este primero</option><option value="Oeste">Oeste primero</option><option value="free">Ruta libre · sin sectores</option></select><p class="note">Sectores relativos a Correos, no al GPS actual. Se mantiene la misma localidad en un sector cuando es conocida.</p><div class="row"><label for="daily-depart">Hora de salida</label><input id="daily-depart" type="time" value="14:30"></div><label for="daily-nav">Navegador preferido</label><select id="daily-nav"><option value="apple">Apple Maps</option><option value="google">Google Maps</option><option value="waze">Waze</option></select><p class="note">Cálculo vial: comprueba rodeos y accesos. Los portales dudosos siempre quedan en el checklist.</p><label style="display:block;font-size:13px;margin:9px 0"><input type="checkbox" id="daily-consent"> Consultar CartoCiudad y enviar coordenadas al servicio OSRM de demostración. Nunca fotos ni nombres.</label><button id="daily-run" class="yellow" style="width:100%">Localizar y ordenar</button><div class="row"><button id="daily-reorder">Reordenar pendientes</button><button id="daily-next">Siguiente GPS</button></div><div class="row"><button id="daily-map">Ver mapa de paradas</button><button id="daily-clear">Borrar ruta</button></div><div class="row"><input id="daily-add-text" placeholder="Nueva dirección, portal y zona" style="flex:1;min-width:0"><button id="daily-add">Añadir parada</button></div><label style="display:block;font-size:12px"><input id="daily-add-new" type="checkbox"> Es un envío nuevo: aumentar también el total de la PDA</label><div class="row"><button id="daily-plan">Recalcular desde origen</button><button id="daily-now">Hora actual</button></div><input id="daily-filter" placeholder="Buscar calle, paquete o zona" style="width:100%;margin-top:8px"><select id="daily-view" style="width:100%;margin:5px 0"><option value="all">Todas las paradas</option><option value="pending">Pendientes</option><option value="issues">Sin verificar</option><option value="done">Gestionadas</option></select><div id="daily-focus" style="margin-top:8px"></div><div id="daily-list"></div>';
-document.body.appendChild(dp);$("daily-locality").value="San Miguel de Abona";$("daily-expected").value=daily.expected||"";$("daily-return").checked=!!daily.returnOffice;$("daily-sector").value=daily.sectorMode||"auto";$("daily-depart").value=daily.departure||"14:30";$("daily-nav").value=localStorage.getItem("sm-route-nav")||"apple";$("daily-nav").onchange=()=>{localStorage.setItem("sm-route-nav",$("daily-nav").value);renderFocus()};
+document.body.appendChild(dp);$("daily-locality").value="San Miguel de Abona";$("daily-expected").value=daily.expected||"";$("daily-return").checked=!!daily.returnOffice;$("daily-sector").value=daily.sectorMode||"auto";$("daily-depart").value=daily.departure||"14:30";$("daily-nav").replaceChildren(new Option("Mapas de Apple (iPhone)","apple"));$("daily-nav").value="apple";$("daily-nav").onchange=()=>{localStorage.setItem("sm-route-nav",$("daily-nav").value);renderFocus()};
 const dbtn=document.createElement("button");dbtn.innerHTML="📋<br>Ruta diaria";dbtn.style.background='#ffce26';dbtn.style.color='#102b46';document.querySelector('#menu').appendChild(dbtn);
 const dm=t=>$("daily-msg").textContent=t;
-let vision={};try{vision=JSON.parse(sessionStorage.getItem("daily-vision")||"{}")}catch(e){}
+const visionKey="sm-route-vision-v2";let vision={};try{vision=JSON.parse(localStorage.getItem(visionKey)||sessionStorage.getItem("daily-vision")||"{}")}catch(e){}
 const pairing=new URLSearchParams(location.hash.slice(1));
 if(pairing.has("ocr")&&pairing.has("key")){
  const endpoint=pairing.get("ocr"),key=pairing.get("key");
- if(/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(endpoint)&&/^[a-f0-9]{64}$/.test(key)){
- vision={endpoint,key};sessionStorage.setItem("daily-vision",JSON.stringify(vision));history.replaceState(null,"",location.pathname+location.search);
+ if(/^https:\/\/(?:[a-z0-9-]+\.trycloudflare\.com|ocr-ruta\.dedavid22\.digital)$/.test(endpoint)&&/^[a-f0-9]{64}$/.test(key)){
+ vision={endpoint,key};localStorage.setItem(visionKey,JSON.stringify(vision));sessionStorage.removeItem("daily-vision");history.replaceState(null,"",location.pathname+location.search);
  }
 }
-$("daily-vision-info").textContent=vision.endpoint?"Lector manuscrito IA privado conectado (requiere PC encendido).":"Lector impreso local. Para manuscritos, abre el enlace privado de conexión IA.";
+const visionInfo=$("daily-vision-info");let visionReady=false;async function checkVision(){visionReady=false;visionInfo.textContent="Comprobando lector IA privado…";if(!vision.endpoint){visionInfo.textContent="Lector IA no configurado. Empareja una vez; se conservará en este iPhone.";return false}try{const r=await fetch(vision.endpoint+"/ready",{method:"POST",headers:{"Authorization":"Bearer "+vision.key},cache:"no-store",signal:AbortSignal.timeout(9000)});if(!r.ok||!(await r.json()).ok)throw Error("health");visionReady=true;visionInfo.textContent="Lector IA autenticado y modelo disponible. Comprueba el resultado de cada foto.";return true}catch(e){visionInfo.textContent="Lector IA sin conexión. Comprueba PC y enlace privado. No se usará OCR impreso para manuscritos.";return false}};const pairBtn=document.createElement("button");pairBtn.type="button";pairBtn.textContent="Configurar lector IA";pairBtn.onclick=()=>{const v=prompt("Pega el enlace privado de emparejamiento (no lo compartas)");if(!v)return;try{const p=new URLSearchParams(new URL(v).hash.slice(1)),endpoint=p.get("ocr"),key=p.get("key");if(!/^https:\/\/(?:[a-z0-9-]+\.trycloudflare\.com|ocr-ruta\.dedavid22\.digital)$/.test(endpoint)||! /^[a-f0-9]{64}$/.test(key))throw Error("Enlace inválido");vision={endpoint,key};localStorage.setItem(visionKey,JSON.stringify(vision));checkVision()}catch(e){dm(e.message)}};visionInfo.after(pairBtn);const forgetBtn=document.createElement("button");forgetBtn.type="button";forgetBtn.textContent="Desvincular IA";forgetBtn.onclick=()=>{if(confirm("¿Eliminar el acceso privado guardado en este iPhone?")){localStorage.removeItem(visionKey);sessionStorage.removeItem("daily-vision");vision={};checkVision()}};pairBtn.after(forgetBtn);checkVision();window.addEventListener("online",checkVision);document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkVision()});
 function photoDataUrl(file){return new Promise(async(ok,no)=>{try{
- const bitmap=await createImageBitmap(file),canvas=document.createElement("canvas"),scale=Math.min(1,2300/Math.max(bitmap.width,bitmap.height));
- canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();ok(canvas.toDataURL("image/jpeg",.88))
+ let bitmap;try{bitmap=await createImageBitmap(file)}catch(e){bitmap=await new Promise((ok,no)=>{const im=new Image(),url=URL.createObjectURL(file);im.onload=()=>{URL.revokeObjectURL(url);ok(im)};im.onerror=()=>{URL.revokeObjectURL(url);no(Error("Foto incompatible"))};im.src=url})}const canvas=document.createElement("canvas"),scale=Math.min(1,2300/Math.max(bitmap.width,bitmap.height));
+ canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);if(bitmap.close)bitmap.close();ok(canvas.toDataURL("image/jpeg",.88))
  }catch(e){no(e)}})}
 
 let dailyOrigin=daily.origin||null;
@@ -1062,6 +1062,7 @@ $("daily-gps").onclick=async()=>{try{dailyOrigin=await currentPosition();showOri
 async function readDailyPhoto(file){
  if(!file)return;try{
  if(vision.endpoint){
+ if(!await checkVision())throw Error("Lector IA desconectado; se conserva el listado anterior");
  if(!$("daily-vision-consent").checked){dm("Autoriza primero la lectura IA privada y vuelve a elegir la foto.");return}
  dm("Leyendo manuscrito con IA privada…");
  const image=await photoDataUrl(file);
@@ -1071,6 +1072,7 @@ async function readDailyPhoto(file){
  $("daily-text").value=lines.join("\n");
  dm("IA: "+lines.length+" entregas reconocidas. Compara con el total de la PDA y revisa [REVISAR].");return
  }
+ if($("daily-vision-consent").checked){dm("No hay lector IA emparejado. Configúralo; no se ha modificado el listado.");return}
  dm("Leyendo texto impreso…");const worker=await getPhotoWorker(),bitmap=await createImageBitmap(file),canvas=document.createElement("canvas");
  const scale=Math.min(1,3000/Math.max(bitmap.width,bitmap.height));canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
  const ctx=canvas.getContext("2d");ctx.filter="grayscale(100%) contrast(135%)";ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
@@ -1106,7 +1108,7 @@ async function dailyOfficial(q){
  const rows=await res.json();if(!Array.isArray(rows))continue;
  for(const c of rows){
  if(c.type!=="portal"||c.noNumber||normalized(c.muni)!==q.municipality||!areaMatch(c.poblacion,q)||!Number.isFinite(+c.lat)||!Number.isFinite(+c.lng)||+c.lat<27.8||+c.lat>28.7||+c.lng<-17.3||+c.lng>-16)continue;
- const num=(String(c.portalNumber)+(c.extension||"")).toUpperCase(),street=String(c.address||"").split(",")[0].replace(/\s+\d+\s*[A-Za-z]?\s*$/,"");
+ const num=(String(c.portalNumber)+(c.extension||"")).toUpperCase(),street=String(c.address||"").replace(/\s*\([^()]*\)\s*$/,"").split(",")[0].replace(/\s+\d+\s*[A-Za-z]?\s*$/,"");
  const keys=DailyRouteCore.aliases(q.street);
  if(!keys.includes(DailyRouteCore.streetKey(street)))continue;
  found.push({street,num,area:c.poblacion||"",muni:c.muni,lat:+c.lat,lon:+c.lng,source:"CartoCiudad",exact:DailyRouteCore.sameRoad(q.street,street)});
@@ -1145,8 +1147,7 @@ const sectorCenters=new Map();
 for(const [street,num,area,muni,lat,lon] of dailyCatalog){if(!area||normalized(area)==="SAN MIGUEL")continue;const k=normalized(area),v=sectorCenters.get(k)||{lat:0,lon:0,n:0};v.lat+=lat;v.lon+=lon;v.n++;sectorCenters.set(k,v)}
 function deliverySector(s){if(["Norte","Sur","Este","Oeste"].includes(s.meta?.sector))return s.meta.sector;const c=sectorCenters.get(normalized(s.area||""));return DailyRouteCore.sector(c&&c.n>=3?{lat:c.lat/c.n,lon:c.lon/c.n}:s,OFFICE)}
 function routeUrl(service,s,walking=false){
- const dest=encodeURIComponent(s.lat+","+s.lon);
- if(service==="waze")return "https://waze.com/ul?ll="+dest+"&navigate=yes";return service==="apple"?"https://maps.apple.com/directions?destination="+dest+"&mode="+(walking?"walking":"driving"):"https://www.google.com/maps/dir/?api=1&destination="+dest+"&travelmode="+(walking?"walking":"driving");
+ if(!insideMunicipality(s.lat,s.lon)||s.error||s.blockedRoute)throw Error("Destino sin validar dentro del municipio");const dest=encodeURIComponent(s.lat+","+s.lon);return "https://maps.apple.com/?daddr="+dest+"&dirflg="+(walking?"w":"d");
 }
 async function tableFor(pts,approaches){
  const coords=pts.map(p=>p.lon+","+p.lat).join(";");
@@ -1273,7 +1274,7 @@ function setPortal(s,p,source){
  if(!/\[REVISAR\]/i.test(s.raw)&&confirm("¿Guardar esta corrección exacta para futuras jornadas? Solo dirección y coordenadas.")){const key=correctionId(s.raw,$("daily-locality").value);corrections[key]={lat:s.lat,lon:s.lon,name:s.name,source:"Portal confirmado guardado",area:s.area,num:s.num};localStorage.setItem(correctionKey,JSON.stringify(corrections));}
  delete s.candidates;delete s.references;daily.geometry=null;daily.engine=null;daily.routeError="Portal corregido: recalcula pendientes";dailySave();renderDaily();dm(daily.routeError);
 }
-function renderDaily(){
+function renderDaily(){for(const s of daily.stops){if(!s.error&&(!insideMunicipality(s.lat,s.lon))){s.error="Portal guardado fuera del municipio o sin coordenadas";delete s.lat;delete s.lon;delete s.access;dailySave()}if(s.access&&!insideMunicipality(s.access.lat,s.access.lon))delete s.access;}
  const root=$("daily-list");root.replaceChildren();dailyLayer.clearLayers();dailyLegLayer.clearLayers();
  const total=daily.stops.reduce((a,s)=>a+countOf(s),0),done=daily.stops.reduce((a,s)=>a+managedOf(s),0),unresolved=daily.stops.filter(s=>!s.done&&(s.error||s.blockedRoute)).reduce((a,s)=>a+countOf(s)-managedOf(s),0);
  const summary=document.createElement("div");summary.style.cssText="padding:10px 0;font-weight:700;color:#153452";
@@ -1301,21 +1302,21 @@ function renderDaily(){
  }
  if(s.error||s.blockedRoute)dailyNote(row,s.error||s.routeWarning,true);
  if(!complete&&!s.error&&!s.blockedRoute&&!countMismatch()){
- dailyLink(row,"GPS Apple",routeUrl("apple",s));dailyLink(row,"Google",routeUrl("google",s));dailyLink(row,"Waze",routeUrl("waze",s));dailyButton(row,"Ver tramo real desde aquí",()=>previewDailyLeg(s));
- dailyLink(row,"Ver portal", "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(s.lat+","+s.lon));
- if(s.access&&s.access.meters>5)dailyLink(row,"Acceso vial ("+Math.round(s.access.meters)+" m)","https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="+encodeURIComponent(s.access.lat+","+s.access.lon));
+ dailyLink(row,"GPS iPhone",routeUrl("apple",s));dailyButton(row,"Ver tramo real desde aquí",()=>previewDailyLeg(s));
+ dailyLink(row,"Ver portal", "https://maps.apple.com/?ll="+encodeURIComponent(s.lat+","+s.lon));
+ if(s.access&&s.access.meters>5)dailyLink(row,"Acceso vial ("+Math.round(s.access.meters)+" m)","https://maps.apple.com/?daddr="+encodeURIComponent(s.access.lat+","+s.access.lon));
  if(s.leg?.detour)dailyLink(row,"A pie (comprobar)",routeUrl("google",s,true));
  }
  if(!complete){
  row.appendChild(stopSettings(s));
  for(const p of s.candidates||[]){
  dailyNote(row,"Coincidencia a revisar: "+canonicalPortal(p),true);
- dailyLink(row,"Ver coincidencia","https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(p.lat+","+p.lon));
+ dailyLink(row,"Ver coincidencia","https://maps.apple.com/?ll="+encodeURIComponent(p.lat+","+p.lon));
  dailyButton(row,"Confirmar este portal",()=>{if(confirm("¿Has verificado que es la dirección de la entrega?")){try{setPortal(s,p,"Confirmado por usuario · "+p.source)}catch(e){dm(e.message)}}});
  }
  for(const p of s.references||[]){
  dailyNote(row,"Solo referencia, NO es el destino: "+canonicalPortal(p),true);
- dailyLink(row,"Ver referencia "+p.num,"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(p.lat+","+p.lon));
+ dailyLink(row,"Ver referencia "+p.num,"https://maps.apple.com/?ll="+encodeURIComponent(p.lat+","+p.lon));
  }
  dailyButton(row,"Corregir portal",async()=>{
  const v=prompt("Dirección completa (sin nombres de destinatarios)",s.raw);if(!v)return;
@@ -1408,7 +1409,7 @@ const nodes=Array.from(dp.children);const begin=$("daily-camera").parentElement;
 dp.insertBefore(controls,begin);
 for(const node of nodes.slice(nodes.indexOf(begin),nodes.indexOf(end)+1))controls.appendChild(node);
 $("daily-camera").textContent="Escanear hoja";$("daily-gallery").textContent="Desde Fotos";$("daily-text").placeholder="Una dirección por línea. Ej.: Calle Hoyo 13, Las Zocas";
-const inputNote=document.createElement("p");inputNote.className="note";inputNote.textContent="Manuscritos: lector IA privado si está conectado; si no, OCR local para impresos. Comprueba todas las filas y elimina datos personales.";controls.appendChild(inputNote);
+const inputNote=document.createElement("p");inputNote.className="note";inputNote.textContent="Manuscritos: configura el lector IA privado una vez. Si está desconectado, el listado previo se conserva. OCR local solo para impresos. Comprueba cada fila; excluye nombres de destinatarios y códigos.";controls.appendChild(inputNote);
 const plan=document.createElement("section");plan.className="route-card";
 const pt=document.createElement("h3");pt.textContent="02 / Preparar ruta";plan.appendChild(pt);
 const planStart=$("daily-office").parentElement;const planEnd=$("daily-run");const after=Array.from(dp.children);
