@@ -1,6 +1,6 @@
 // Portales GPS Tenerife: app shell disponible sin conexión.
 // NO descargar ni precargar teselas de los servidores tile.openstreetmap.org.
-const CACHE="sm-route-shell-v9";
+const CACHE="sm-route-shell-v10";
 const SHELL=["./","./index.html","./manifest.webmanifest"];
 const LIBS=[
  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
