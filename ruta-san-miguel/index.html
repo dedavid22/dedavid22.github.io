@@ -58,7 +58,7 @@ body.route-only{background:#edf2f7;color:#132e46}
 <div class="row"><button id="scan-another" class="subbutton">📷 Repetir foto</button><button id="scan-gallery-button" class="subbutton">🖼 Elegir de Fotos</button></div>
 <p id="scan-photo" class="note">En etiquetas borrosas, puedes corregir la dirección antes de buscar. No se guarda la imagen.</p></div>
 <div id="offline-pill" class="offline-pill">Mapa guardado en el iPhone</div>
-<div id="panel"><button class="close" data-close>×</button><h2 id="destination">Portal</h2><p id="coordinate" class="note"></p><a id="apple-voice" target="_blank" rel="noopener" style="display:block;text-decoration:none;text-align:center;background:#ffce26;color:#102b46;border:0;border-radius:10px;padding:15px 8px;font-size:16px;font-weight:900;margin:9px 0">🔊 INICIAR NAVEGACIÓN CON VOZ</a><p class="note">Apple Maps intentará iniciar la ruta por carretera. Conecta antes el intercomunicador Bluetooth del casco y verifica el volumen.</p><div class="links"><a id="google-route" target="_blank" rel="noopener">▶ Google Maps</a><a id="apple-route" target="_blank" rel="noopener">↗ Apple Maps</a></div><button class="yellow" id="offline-route" style="width:100%;padding:14px">⌁ Trazar recorrido sin conexión</button><p class="note">Recorrido offline orientativo: no comprueba giros prohibidos, sentidos únicos ni accesos. Para navegación por voz sin red, utiliza CoMaps con Tenerife descargado.</p><div class="row"><input id="stop-label" placeholder="Nombre de parada"><button id="save-stop">Guardar</button></div></div>
+<div id="panel"><button class="close" data-close>×</button><h2 id="destination">Portal</h2><p id="coordinate" class="note"></p><a id="apple-voice" target="_blank" rel="noopener" style="display:block;text-decoration:none;text-align:center;background:#ffce26;color:#102b46;border:0;border-radius:10px;padding:15px 8px;font-size:16px;font-weight:900;margin:9px 0">🔊 INICIAR NAVEGACIÓN CON VOZ</a><p class="note">Apple Maps intentará iniciar la ruta por carretera. Conecta antes el intercomunicador Bluetooth del casco y verifica el volumen.</p><div class="links"><a id="google-route" hidden target="_blank" rel="noopener" aria-hidden="true"></a><a id="apple-route" target="_blank" rel="noopener">↗ Apple Maps</a></div><button class="yellow" id="offline-route" style="width:100%;padding:14px">⌁ Trazar recorrido sin conexión</button><p class="note">Recorrido offline orientativo: no comprueba giros prohibidos, sentidos únicos ni accesos. Para navegación por voz sin red, utiliza CoMaps con Tenerife descargado.</p><div class="row"><input id="stop-label" placeholder="Nombre de parada"><button id="save-stop">Guardar</button></div></div>
 <div id="zones"><button class="close" data-close>×</button><h2>Mapas sin conexión · reparto completo</h2><p class="note"><b>San Miguel de Abona + acceso a Vilaflor + Golf del Sur.</b> Descarga los sectores antes del reparto con Wi-Fi. Se guardan carreteras y portales oficiales, con nombres de vías disponibles. No necesitas descargar uno por uno.</p>
 <div style="border:2px solid #ffce26;border-radius:12px;padding:10px;margin-bottom:12px;background:#fffbed">
 <strong style="font-size:15px">🛵 Corredor completo: Vilaflor → Golf del Sur</strong>
@@ -109,9 +109,10 @@ const storedRoads=()=>unique(app.zones.flatMap(z=>z.roads||[]));
 function closePanels(){$("results").style.display="none";for(const id of ["panel","zones","stops","scan-panel"])$(id).style.display="none"}
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=closePanels);
 function openPanel(id){closePanels();$(id).style.display="block"}
-function navLink(service,t){let dest=encodeURIComponent(t.lat+","+t.lon);return service==="google"?"https://www.google.com/maps/dir/?api=1&destination="+dest+"&travelmode=driving":"https://maps.apple.com/directions?destination="+dest+"&mode=driving"}
-function voiceRoute(t){return "https://maps.apple.com/directions?destination="+encodeURIComponent(t.lat+","+t.lon)+"&mode=driving&start=5"}
-function showTarget(lat,lon,name){app.followGPS=false;app.searchFocus=true;app.target={lat,lon,name};$("destination").textContent=name;$("coordinate").textContent="Destino: "+lat.toFixed(6)+", "+lon.toFixed(6);$("google-route").href=navLink("google",app.target);$("apple-route").href=navLink("apple",app.target);$("apple-voice").href=voiceRoute(app.target);$("stop-label").value=name;routeLayer.clearLayers();pinLayer.clearLayers();L.circleMarker([lat,lon],{radius:9,color:"#d7292d",weight:3,fillColor:"#ffd226",fillOpacity:1}).addTo(pinLayer);openPanel("panel")}
+function municipalAppleUrl(t,mode="drive"){if(!t||!insideMunicipality(t.lat,t.lon))return null;const p=encodeURIComponent(t.lat+","+t.lon);return mode==="pin"?"https://maps.apple.com/?ll="+p+"&q="+p:"https://maps.apple.com/?daddr="+p+"&dirflg="+(mode==="walk"?"w":"d")}
+function navLink(service,t){return municipalAppleUrl(t)}
+function voiceRoute(t){return municipalAppleUrl(t)}
+function showTarget(lat,lon,name){if(!insideMunicipality(lat,lon)){app.target=null;for(const id of ["google-route","apple-route","apple-voice"])$(id).removeAttribute("href");pinLayer.clearLayers();routeLayer.clearLayers();closePanels();status("Destino fuera de San Miguel de Abona. GPS bloqueado.",true);return false}app.followGPS=false;app.searchFocus=true;app.target={lat,lon,name};$("destination").textContent=name;$("coordinate").textContent="Destino: "+lat.toFixed(6)+", "+lon.toFixed(6);$("google-route").removeAttribute("href");$("google-route").style.display="none";$("apple-route").href=navLink("apple",app.target);$("apple-voice").href=voiceRoute(app.target);$("stop-label").value=name;routeLayer.clearLayers();pinLayer.clearLayers();L.circleMarker([lat,lon],{radius:9,color:"#d7292d",weight:3,fillColor:"#ffd226",fillOpacity:1}).addTo(pinLayer);openPanel("panel")}
 
 // Fotografía local: OCR en navegador con Tesseract.js. Solo se utiliza la dirección,
 // nunca la información del destinatario ni el código de seguimiento.
@@ -574,12 +575,11 @@ function showUnverifiedStreet(q){
   let h=document.createElement("button");h.disabled=true;
   h.textContent="No hay portales de esa calle en las zonas consultadas. Amplía o desplázate por el mapa y selecciona el punto exacto.";el.appendChild(h);
  }
- let ext=document.createElement("button");ext.textContent="Buscar esta dirección en Google Maps (verificar allí)";
- ext.onclick=()=>window.open("https://maps.apple.com/?ll="+encodeURIComponent(q.raw+", Tenerife"),"_blank");
+ let ext=document.createElement("button");ext.disabled=true;ext.textContent="Sin portal exacto: revisa el mapa municipal. No se envía una búsqueda libre a otro navegador.";
  el.appendChild(ext);
  let close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>el.style.display="none";el.appendChild(close);
 }
-function resultsShow(items,q){
+function resultsShow(items,q){items=items.filter(f=>{const [lat,lon]=pointOf(f);return insideMunicipality(lat,lon)&&normalized(f.properties?.component_AdminUnitName_4)==="SAN MIGUEL ABONA"});
  let el=$("results");el.replaceChildren();el.style.display="block";
  if(!items.length){
   let p=document.createElement("button");
@@ -596,7 +596,7 @@ function resultsShow(items,q){
  let close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>{el.style.display="none"};el.appendChild(close);
 }
 function candidateMatches(candidate,q){
- if(candidate.type!=="portal"||!Number.isFinite(Number(candidate.lat))||!Number.isFinite(Number(candidate.lng)))return false;
+ if(candidate.type!=="portal"||!insideMunicipality(Number(candidate.lat),Number(candidate.lng))||normalized(candidate.muni)!=="SAN MIGUEL ABONA")return false;
  if(Number(candidate.lat)<27.8||Number(candidate.lat)>28.7||Number(candidate.lng)<-17.3||Number(candidate.lng)>-16.0)return false;
  if(normalized(candidate.portalNumber)!==normalized(q.num))return false;
  const addrStreet=String(candidate.address||"").split(",")[0].replace(/\s+\d+[A-Za-z]?\s*$/,"");
@@ -1148,7 +1148,7 @@ const sectorCenters=new Map();
 for(const [street,num,area,muni,lat,lon] of dailyCatalog){if(!area||normalized(area)==="SAN MIGUEL")continue;const k=normalized(area),v=sectorCenters.get(k)||{lat:0,lon:0,n:0};v.lat+=lat;v.lon+=lon;v.n++;sectorCenters.set(k,v)}
 function deliverySector(s){if(["Norte","Sur","Este","Oeste"].includes(s.meta?.sector))return s.meta.sector;const c=sectorCenters.get(normalized(s.area||""));return DailyRouteCore.sector(c&&c.n>=3?{lat:c.lat/c.n,lon:c.lon/c.n}:s,OFFICE)}
 function routeUrl(service,s,walking=false){
- if(!insideMunicipality(s.lat,s.lon)||s.error||s.blockedRoute)throw Error("Destino sin validar dentro del municipio");const dest=encodeURIComponent(s.lat+","+s.lon);return "https://maps.apple.com/?daddr="+dest+"&dirflg="+(walking?"w":"d");
+ if(s.error||s.blockedRoute)return null;return municipalAppleUrl(s,walking?"walk":"drive");
 }
 async function tableFor(pts,approaches){
  const coords=pts.map(p=>p.lon+","+p.lat).join(";");
@@ -1216,7 +1216,7 @@ async function orderDaily(stops){
 }
 
 
-async function previewDailyLeg(s){
+async function previewDailyLeg(s){if(!insideMunicipality(s.lat,s.lon)||s.error||s.blockedRoute){dm("Destino fuera del municipio o sin validar. GPS bloqueado.");return}
  if(!$("daily-consent").checked){dm("Autoriza las consultas de coordenadas antes de calcular.");return}
  try{
  dm("Calculando tramo desde GPS actual…");const from=await currentPosition();
@@ -1266,7 +1266,7 @@ async function addDailyStop(){
 function renderFocus(){const el=$("daily-focus");el.replaceChildren();const s=daily.stops.find(x=>!x.done&&!x.error&&!x.blockedRoute);if(!s)return;el.style.cssText="padding:12px;background:#153452;color:white;border-radius:12px;margin:10px 0";const t=document.createElement("strong");t.textContent="SIGUIENTE · "+(s.sector||s.area||"Ruta")+" · "+(s.name||s.raw);el.appendChild(t);if(s.meta?.load)dailyNote(el,"Paquete: "+s.meta.load);if(countMismatch())dailyNote(el,"Revisa cantidad PDA antes de navegar",true);else if(daily.routeError)dailyNote(el,daily.routeError,true);else{if(s.leg?.detour)dailyNote(el,"RODEO ANORMAL: comprueba el tramo antes de conducir",true);dailyLink(el,"Navegar",routeUrl($("daily-nav").value,s));dailyButton(el,"Ver tramo",()=>previewDailyLeg(s));if("speechSynthesis" in window)dailyButton(el,"Leer destino",()=>{const u=new SpeechSynthesisUtterance("Siguiente destino. "+(s.name||s.raw));u.lang="es-ES";speechSynthesis.cancel();speechSynthesis.speak(u)});dailyButton(el,"Gestionar 1 envío",()=>recordOutcome(s,"gestionado",""));} }
 function countOf(s){return Math.max(1,Number(s.count)||1)}
 function managedOf(s){return s.done?countOf(s):Math.min(countOf(s),Math.max(0,Number(s.managed)||0))}
-function dailyLink(row,label,url){const a=document.createElement("a");a.textContent=label;a.href=url;a.target="_blank";a.rel="noopener";a.style.cssText="display:inline-block;margin:7px 8px 0 0;padding:9px 10px;border-radius:8px;background:#e8f0fa;color:#153452;font-weight:700;text-decoration:none";row.appendChild(a)}
+function dailyLink(row,label,url){if(!url)return;const a=document.createElement("a");a.textContent=label;a.href=url;a.target="_blank";a.rel="noopener";a.style.cssText="display:inline-block;margin:7px 8px 0 0;padding:9px 10px;border-radius:8px;background:#e8f0fa;color:#153452;font-weight:700;text-decoration:none";row.appendChild(a)}
 function dailyButton(row,label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=fn;row.appendChild(b);return b}
 function dailyNote(row,text,warning=false){const p=document.createElement("p");p.className="note";p.textContent=text;if(warning)p.style.color="#a14d00";row.appendChild(p)}
 function setPortal(s,p,source){
@@ -1275,7 +1275,7 @@ function setPortal(s,p,source){
  if(!/\[REVISAR\]/i.test(s.raw)&&confirm("¿Guardar esta corrección exacta para futuras jornadas? Solo dirección y coordenadas.")){const key=correctionId(s.raw,$("daily-locality").value);corrections[key]={lat:s.lat,lon:s.lon,name:s.name,source:"Portal confirmado guardado",area:s.area,num:s.num};localStorage.setItem(correctionKey,JSON.stringify(corrections));}
  delete s.candidates;delete s.references;daily.geometry=null;daily.engine=null;daily.routeError="Portal corregido: recalcula pendientes";dailySave();renderDaily();dm(daily.routeError);
 }
-function renderDaily(){for(const s of daily.stops){if(!s.error&&(!insideMunicipality(s.lat,s.lon))){s.error="Portal guardado fuera del municipio o sin coordenadas";delete s.lat;delete s.lon;delete s.access;dailySave()}if(s.access&&!insideMunicipality(s.access.lat,s.access.lon))delete s.access;}
+function renderDaily(){let changed=false,invalidPlan=false;for(const s of daily.stops){if((s.lat!=null||s.lon!=null||!s.error)&&!insideMunicipality(s.lat,s.lon)){s.error=s.error||"Portal guardado fuera del municipio o sin coordenadas";delete s.lat;delete s.lon;delete s.access;delete s.leg;delete s.timing;changed=invalidPlan=true}if(s.access&&!insideMunicipality(s.access.lat,s.access.lon)){delete s.access;changed=true}for(const k of ["candidates","references"]){if(Array.isArray(s[k])){const keep=s[k].filter(p=>insideMunicipality(p.lat,p.lon));if(keep.length!==s[k].length){s[k]=keep;changed=true}}}}if(invalidPlan){daily.geometry=null;daily.matrixCache=null;daily.schedule=null;daily.routeError="Se han bloqueado destinos no válidos. Recalcula las paradas pendientes."}if(changed)dailySave();
  const root=$("daily-list");root.replaceChildren();dailyLayer.clearLayers();dailyLegLayer.clearLayers();
  const total=daily.stops.reduce((a,s)=>a+countOf(s),0),done=daily.stops.reduce((a,s)=>a+managedOf(s),0),unresolved=daily.stops.filter(s=>!s.done&&(s.error||s.blockedRoute)).reduce((a,s)=>a+countOf(s)-managedOf(s),0);
  const summary=document.createElement("div");summary.style.cssText="padding:10px 0;font-weight:700;color:#153452";
@@ -1304,20 +1304,20 @@ function renderDaily(){for(const s of daily.stops){if(!s.error&&(!insideMunicipa
  if(s.error||s.blockedRoute)dailyNote(row,s.error||s.routeWarning,true);
  if(!complete&&!s.error&&!s.blockedRoute&&!countMismatch()){
  dailyLink(row,"GPS iPhone",routeUrl("apple",s));dailyButton(row,"Ver tramo real desde aquí",()=>previewDailyLeg(s));
- dailyLink(row,"Ver portal", "https://maps.apple.com/?ll="+encodeURIComponent(s.lat+","+s.lon));
- if(s.access&&s.access.meters>5)dailyLink(row,"Acceso vial ("+Math.round(s.access.meters)+" m)","https://maps.apple.com/?daddr="+encodeURIComponent(s.access.lat+","+s.access.lon));
+ dailyLink(row,"Ver portal",municipalAppleUrl(s,"pin"));
+ if(s.access&&s.access.meters>5)dailyLink(row,"Acceso vial ("+Math.round(s.access.meters)+" m)",municipalAppleUrl(s.access));
  if(s.leg?.detour)dailyLink(row,"A pie (comprobar)",routeUrl("google",s,true));
  }
  if(!complete){
  row.appendChild(stopSettings(s));
- for(const p of s.candidates||[]){
+ for(const p of (s.candidates||[]).filter(p=>insideMunicipality(p.lat,p.lon))){
  dailyNote(row,"Coincidencia a revisar: "+canonicalPortal(p),true);
- dailyLink(row,"Ver coincidencia","https://maps.apple.com/?ll="+encodeURIComponent(p.lat+","+p.lon));
+ dailyLink(row,"Ver coincidencia",municipalAppleUrl(p,"pin"));
  dailyButton(row,"Confirmar este portal",()=>{if(confirm("¿Has verificado que es la dirección de la entrega?")){try{setPortal(s,p,"Confirmado por usuario · "+p.source)}catch(e){dm(e.message)}}});
  }
- for(const p of s.references||[]){
+ for(const p of (s.references||[]).filter(p=>insideMunicipality(p.lat,p.lon))){
  dailyNote(row,"Solo referencia, NO es el destino: "+canonicalPortal(p),true);
- dailyLink(row,"Ver referencia "+p.num,"https://maps.apple.com/?ll="+encodeURIComponent(p.lat+","+p.lon));
+ dailyLink(row,"Ver referencia "+p.num,municipalAppleUrl(p,"pin"));
  }
  dailyButton(row,"Corregir portal",async()=>{
  const v=prompt("Dirección completa (sin nombres de destinatarios)",s.raw);if(!v)return;
@@ -1383,9 +1383,9 @@ $("daily-next").onclick=()=>{
  if(countMismatch()){dm("Revisa el total de envíos de la PDA.");return}
  if(daily.routeError){dm(daily.routeError);return}
  const s=daily.stops.find(x=>!x.error&&!x.blockedRoute&&!x.done);
- if(s){if(s.leg?.detour){dm("Rodeo anormal: consulta las alternativas de la parada.");return}window.open(routeUrl($("daily-nav").value,s),"_blank","noopener")}
+ if(s){if(s.leg?.detour){dm("Rodeo anormal: consulta las alternativas de la parada.");return}const url=routeUrl("apple",s);if(!url){dm("Destino fuera del municipio o sin validar. GPS bloqueado.");return}window.open(url,"_blank","noopener")}
  else if(daily.stops.some(x=>!x.done))dm("Quedan envíos sin portal o acceso confirmado. Revisa el checklist.");
- else if(daily.returnOffice)window.open(routeUrl($("daily-nav").value,OFFICE),"_blank","noopener");
+ else if(daily.returnOffice){const url=routeUrl("apple",OFFICE);if(url)window.open(url,"_blank","noopener");else dm("Oficina sin coordenadas municipales verificadas.")}
  else dm("No quedan envíos pendientes.");
 };
 const clearCorrections=dailyButton(dp,"Borrar memoria de portales",()=>{if(confirm("¿Borrar solo las correcciones guardadas? No se borra la ruta diaria.")){corrections={};localStorage.removeItem(correctionKey);dm("Memoria de correcciones borrada.")}});
