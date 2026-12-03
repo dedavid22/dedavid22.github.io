@@ -45,6 +45,9 @@ body.route-only{background:#edf2f7;color:#132e46}
 
 .route-voice{display:block;padding:10px 0;font-weight:700}
 .route-voice input{width:22px;height:22px;vertical-align:middle}
+.route-only #daily-msg:not(:empty){background:#fff3cd;border-radius:10px;padding:10px;font-weight:700;scroll-margin:12px}
+.route-cloud{border-top:1px solid #dbe5ed;margin-top:10px;padding-top:10px;font-size:13px}
+.route-cloud input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
 
 </style>
 </head><body>
@@ -1460,7 +1463,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v12","commit":"fdc8b6a","date":"2026-12-03"};
+const buildInfo={"version":"v13","commit":"4efdf08","date":"2026-12-03"};
 // Dedicated route-only workspace. Original app remains unchanged.
 document.body.classList.add("route-only");
 const locSelect=$("daily-locality");
@@ -1528,6 +1531,52 @@ if("speechSynthesis" in window){
  };
 }
 const stamp=document.createElement("p");stamp.className="note";stamp.id="build-info";stamp.textContent="Versión "+buildInfo.version+" · commit "+buildInfo.commit+" · "+buildInfo.date;dp.appendChild(stamp);
+// Lector en la nube (sin PC). La foto sale del teléfono: permiso por foto, nunca guardado.
+// Llamada HTTP directa: la PWA es un único HTML sin empaquetador para incluir el SDK.
+const cloudKeyName="sm-route-cloud-key";
+const cloud=document.createElement("div");cloud.className="route-cloud";
+cloud.innerHTML='<label><input type="checkbox" id="daily-cloud-consent"> Leer esta foto en la nube (Anthropic, de pago). Confirmo que solo muestra direcciones: sin nombres, teléfonos ni códigos.</label><p class="note" id="daily-cloud-info"></p><div class="row"><input type="password" id="daily-cloud-key" placeholder="Clave de API de Anthropic" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button type="button" id="daily-cloud-save">Guardar clave</button><button type="button" id="daily-cloud-forget">Borrar clave</button></div>';
+controls.appendChild(cloud);
+const cloudInfo=text=>$("daily-cloud-info").textContent=text||(localStorage.getItem(cloudKeyName)?"Clave guardada en este iPhone. No necesita el PC.":"Sin clave. Pégala una vez para leer manuscritos sin el PC.");
+$("daily-cloud-save").onclick=()=>{const key=$("daily-cloud-key").value.trim();if(!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key)){cloudInfo("Clave no válida: debe empezar por sk-ant-.");return}localStorage.setItem(cloudKeyName,key);$("daily-cloud-key").value="";cloudInfo()};
+$("daily-cloud-forget").onclick=()=>{localStorage.removeItem(cloudKeyName);cloudInfo()};
+cloudInfo();
+const cloudPrompt="Transcribe esta fotografía de una lista manuscrita española de direcciones de reparto de Tenerife. Lee cada fila de arriba a abajo. Devuelve una entrada por fila: nombre de calle y todos sus números de portal tal como aparecen, conservando números repetidos, sufijos alfabéticos y guiones. Omite encabezados, nombres de persona, teléfonos y códigos de seguimiento. No inventes nombres de calle ni números: si algo no se lee con seguridad, escribe [REVISAR] en su lugar. No omitas filas. Formato habitual: cada fila empieza con un guion y los guiones separan portales; 'Iglesia 24 - 24 -' son dos envíos y se devuelve tal cual. Conserva abreviaturas como Ctra, Gral o Hdez. Abajo va la lista de calles oficiales del municipio: úsala solo para descifrar la letra. Si la fila no coincide claramente con ninguna, transcribe lo escrito y añade [REVISAR].";
+const cloudStreets=[...new Set(dailyCatalog.map(c=>c[0]))].sort().join("; ");
+async function cloudTranscribe(image,key){
+ const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",signal:AbortSignal.timeout(120000),
+  headers:{"content-type":"application/json","x-api-key":key,"anthropic-version":"2026-10-21","anthropic-beta":"server-side-fallback-2026-07-01","anthropic-dangerous-direct-browser-access":"true"},
+  body:JSON.stringify({model:"claude-opus-5-5",max_tokens:16000,fallbacks:"default",
+   output_config:{effort:"medium",format:{type:"json_schema",schema:{type:"object",properties:{filas:{type:"array",items:{type:"string"}}},required:["filas"],additionalProperties:false}}},
+   messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:image.split(",")[1]}},{type:"text",text:cloudPrompt+"\n\nCalles oficiales: "+cloudStreets}]}]})});
+ if(!r.ok)throw Error({401:"clave rechazada",403:"clave sin permiso",413:"foto demasiado grande",429:"límite de uso alcanzado",529:"servicio saturado"}[r.status]||"error "+r.status+" del servicio");
+ const data=await r.json();
+ if(data.stop_reason==="refusal")throw Error("el servicio rechazó la foto");
+ if(data.stop_reason==="max_tokens")throw Error("respuesta cortada; fotografía menos filas");
+ const filas=JSON.parse(data.content.filter(b=>b.type==="text").map(b=>b.text).join("")).filas.map(f=>f.trim()).filter(Boolean);
+ if(!filas.length)throw Error("no se leyó ninguna fila");
+ return filas;
+}
+const readWithoutCloud=readDailyPhoto;
+readDailyPhoto=async function(file){
+ const consent=$("daily-cloud-consent");
+ if(!consent.checked)return readWithoutCloud(file);
+ if(!file)return;
+ const key=localStorage.getItem(cloudKeyName);
+ if(!key){dm("Guarda primero la clave de la nube. No se ha enviado la foto.");return}
+ consent.checked=false;
+ try{
+  dm("Leyendo manuscrito en la nube…");
+  const filas=await cloudTranscribe(await photoDataUrl(file),key);
+  const lines=DailyRouteCore.expand(filas.join("\n"));
+  $("daily-text").value=lines.join("\n");
+  dm("Nube: "+lines.length+" entregas reconocidas. Compara con el total de la PDA y revisa cada número.");
+ }catch(e){dm("Lectura en la nube fallida: "+e.message+". Se conserva el listado anterior.")}
+};
+// En el móvil el aviso quedaba fuera de pantalla: se coloca junto al botón pulsado.
+for(const id of ["daily-camera","daily-gallery","daily-run","daily-reorder"]){
+ const b=$(id);b.addEventListener("click",()=>{const msg=$("daily-msg");(b.parentElement.classList.contains("row")?b.parentElement:b).after(msg);msg.scrollIntoView({block:"nearest"})});
+}
 // The map downloads cover road connections; the route validation enforces municipal destinations.
 routeView();
 
