@@ -46,8 +46,10 @@ body.route-only{background:#edf2f7;color:#132e46}
 .route-voice{display:block;padding:10px 0;font-weight:700}
 .route-voice input{width:22px;height:22px;vertical-align:middle}
 .route-only #daily-msg:not(:empty){background:#fff3cd;border-radius:10px;padding:10px;font-weight:700;scroll-margin:12px}
-.route-cloud{border-top:1px solid #dbe5ed;margin-top:10px;padding-top:10px;font-size:13px}
-.route-cloud input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
+.route-fix{font-size:13px;margin:8px 0}
+.route-fix p{margin:10px 0 4px;font-weight:700}
+.route-only #daily-panel .route-fix button{display:block;width:100%;text-align:left;margin:4px 0}
+.route-only #daily-panel label[hidden]{display:none!important}
 
 </style>
 </head><body>
@@ -1463,7 +1465,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v13","commit":"4efdf08","date":"2026-12-03"};
+const buildInfo={"version":"v14","commit":"6974fa8","date":"2026-12-03"};
 // Dedicated route-only workspace. Original app remains unchanged.
 document.body.classList.add("route-only");
 const locSelect=$("daily-locality");
@@ -1531,48 +1533,53 @@ if("speechSynthesis" in window){
  };
 }
 const stamp=document.createElement("p");stamp.className="note";stamp.id="build-info";stamp.textContent="Versión "+buildInfo.version+" · commit "+buildInfo.commit+" · "+buildInfo.date;dp.appendChild(stamp);
-// Lector en la nube (sin PC). La foto sale del teléfono: permiso por foto, nunca guardado.
-// Llamada HTTP directa: la PWA es un único HTML sin empaquetador para incluir el SDK.
-const cloudKeyName="sm-route-cloud-key";
-const cloud=document.createElement("div");cloud.className="route-cloud";
-cloud.innerHTML='<label><input type="checkbox" id="daily-cloud-consent"> Leer esta foto en la nube (Anthropic, de pago). Confirmo que solo muestra direcciones: sin nombres, teléfonos ni códigos.</label><p class="note" id="daily-cloud-info"></p><div class="row"><input type="password" id="daily-cloud-key" placeholder="Clave de API de Anthropic" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button type="button" id="daily-cloud-save">Guardar clave</button><button type="button" id="daily-cloud-forget">Borrar clave</button></div>';
-controls.appendChild(cloud);
-const cloudInfo=text=>$("daily-cloud-info").textContent=text||(localStorage.getItem(cloudKeyName)?"Clave guardada en este iPhone. No necesita el PC.":"Sin clave. Pégala una vez para leer manuscritos sin el PC.");
-$("daily-cloud-save").onclick=()=>{const key=$("daily-cloud-key").value.trim();if(!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key)){cloudInfo("Clave no válida: debe empezar por sk-ant-.");return}localStorage.setItem(cloudKeyName,key);$("daily-cloud-key").value="";cloudInfo()};
-$("daily-cloud-forget").onclick=()=>{localStorage.removeItem(cloudKeyName);cloudInfo()};
-cloudInfo();
-const cloudPrompt="Transcribe esta fotografía de una lista manuscrita española de direcciones de reparto de Tenerife. Lee cada fila de arriba a abajo. Devuelve una entrada por fila: nombre de calle y todos sus números de portal tal como aparecen, conservando números repetidos, sufijos alfabéticos y guiones. Omite encabezados, nombres de persona, teléfonos y códigos de seguimiento. No inventes nombres de calle ni números: si algo no se lee con seguridad, escribe [REVISAR] en su lugar. No omitas filas. Formato habitual: cada fila empieza con un guion y los guiones separan portales; 'Iglesia 24 - 24 -' son dos envíos y se devuelve tal cual. Conserva abreviaturas como Ctra, Gral o Hdez. Abajo va la lista de calles oficiales del municipio: úsala solo para descifrar la letra. Si la fila no coincide claramente con ninguna, transcribe lo escrito y añade [REVISAR].";
-const cloudStreets=[...new Set(dailyCatalog.map(c=>c[0]))].sort().join("; ");
-async function cloudTranscribe(image,key){
- const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",signal:AbortSignal.timeout(120000),
-  headers:{"content-type":"application/json","x-api-key":key,"anthropic-version":"2026-10-21","anthropic-beta":"server-side-fallback-2026-07-01","anthropic-dangerous-direct-browser-access":"true"},
-  body:JSON.stringify({model:"claude-opus-5-5",max_tokens:16000,fallbacks:"default",
-   output_config:{effort:"medium",format:{type:"json_schema",schema:{type:"object",properties:{filas:{type:"array",items:{type:"string"}}},required:["filas"],additionalProperties:false}}},
-   messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:image.split(",")[1]}},{type:"text",text:cloudPrompt+"\n\nCalles oficiales: "+cloudStreets}]}]})});
- if(!r.ok)throw Error({401:"clave rechazada",403:"clave sin permiso",413:"foto demasiado grande",429:"límite de uso alcanzado",529:"servicio saturado"}[r.status]||"error "+r.status+" del servicio");
- const data=await r.json();
- if(data.stop_reason==="refusal")throw Error("el servicio rechazó la foto");
- if(data.stop_reason==="max_tokens")throw Error("respuesta cortada; fotografía menos filas");
- const filas=JSON.parse(data.content.filter(b=>b.type==="text").map(b=>b.text).join("")).filas.map(f=>f.trim()).filter(Boolean);
- if(!filas.length)throw Error("no se leyó ninguna fila");
- return filas;
+// Sin servicios de pago: se borra la clave que la v13 pudo guardar.
+localStorage.removeItem("sm-route-cloud-key");
+// Corrector de calles: propone nombres oficiales que tengan ese mismo portal. Nunca cambia nada sin un toque.
+const streetCore=t=>{const w=String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\([^)]*\)|\bTF[ -]?\d+\b|\[REVISAR\]/g," ").replace(/\b(HDEZ|HDZ|RDEZ)\b/g,"HERNANDEZ").split(/[^A-Z0-9]+/).filter(x=>x&&!/^(CALLE|CL|C|CARRETERA|CTRA|CTR|CTE|CRA|GENERAL|GRAL|GRL|CORAL|CAMINO|CMNO|AVENIDA|AVDA|AVD|AV|DE|DEL|LA|LAS|LO|LOS|EL|A|AL)$/.test(x));return w.join("")};
+function likeness(a,b){if(!a||!b)return 0;let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const row=[i];for(let j=1;j<=b.length;j++)row[j]=Math.min(prev[j]+1,row[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=row}return 1-prev[b.length]/Math.max(a.length,b.length)}
+function streetOptions(line){
+ const m=line.match(/^(.*?[^\d\s,])[\s,]+(\d{1,4})\s*([A-Za-z])?(?![\wÀ-ÿ])(.*)$/);if(!m)return[];
+ const num=m[2]+(m[3]||"").toUpperCase(),core=streetCore(m[1]),tail=streetCore(m[4]);
+ const found=new Map();
+ for(const [street,n,area] of dailyCatalog){if(String(n).toUpperCase()!==num)continue;const c=streetCore(street),score=likeness(core,c);if(score<.45)continue;const id=street+"|"+area;if(!found.has(id))found.set(id,{street,area,num,score,exact:c===core,text:street+" "+num+(area?", "+area:"")})}
+ let list=[...found.values()].sort((a,b)=>b.score-a.score);
+ const exact=list.filter(o=>o.exact);
+ if(exact.length){if(exact.length===1)return[];if(tail&&exact.some(o=>streetCore(o.area).includes(tail)))return[];return exact.slice(0,4)}
+ // Si otra calle se parece mucho más pero no tiene ese portal, no se proponen las lejanas.
+ const near=nearestStreet(core);
+ return list.filter(o=>o.score>=near.score-(near.score>=.7?.05:.12)).slice(0,3);
 }
-const readWithoutCloud=readDailyPhoto;
-readDailyPhoto=async function(file){
- const consent=$("daily-cloud-consent");
- if(!consent.checked)return readWithoutCloud(file);
- if(!file)return;
- const key=localStorage.getItem(cloudKeyName);
- if(!key){dm("Guarda primero la clave de la nube. No se ha enviado la foto.");return}
- consent.checked=false;
- try{
-  dm("Leyendo manuscrito en la nube…");
-  const filas=await cloudTranscribe(await photoDataUrl(file),key);
-  const lines=DailyRouteCore.expand(filas.join("\n"));
-  $("daily-text").value=lines.join("\n");
-  dm("Nube: "+lines.length+" entregas reconocidas. Compara con el total de la PDA y revisa cada número.");
- }catch(e){dm("Lectura en la nube fallida: "+e.message+". Se conserva el listado anterior.")}
-};
+function nearestStreet(core){let best={street:"",score:0};for(const [street] of dailyCatalog){const score=likeness(core,streetCore(street));if(score>best.score)best={street,score}}return best}
+function missingPortal(line){
+ const m=line.match(/^(.*?[^\d\s,])[\s,]+(\d{1,4}\s*[A-Za-z]?)(?![\wÀ-ÿ])/);if(!m)return"";
+ const num=m[2].replace(/\s/g,"").toUpperCase(),near=nearestStreet(streetCore(m[1]));
+ if(near.score<.6||dailyCatalog.some(([street,n])=>street===near.street&&String(n).toUpperCase()===num))return"";
+ return line+": se parece a "+near.street+", sin portal "+num+" oficial. Confírmalo en la puerta.";
+}
+const fixBox=document.createElement("div");fixBox.id="daily-fix";fixBox.className="route-fix";$("daily-text").after(fixBox);
+const fixButton=document.createElement("button");fixButton.type="button";fixButton.id="daily-fix-run";fixButton.textContent="Corregir calles";fixBox.before(fixButton);
+function showStreetFixes(){
+ fixBox.replaceChildren();const lines=$("daily-text").value.split(/\r?\n/),seen=new Set();
+ for(const line of lines){
+  if(!line.trim()||seen.has(line))continue;seen.add(line);const options=streetOptions(line.trim());
+  if(!options.length){const note=missingPortal(line.trim());if(note){const p=document.createElement("p");p.textContent=note;fixBox.appendChild(p)}continue}
+  const item=document.createElement("div");const head=document.createElement("p");head.textContent="¿"+line.trim()+"? Elige solo si coincide con la hoja:";item.appendChild(head);
+  for(const o of options){const b=document.createElement("button");b.type="button";b.textContent=o.text;b.onclick=()=>{$("daily-text").value=$("daily-text").value.split(/\r?\n/).map(l=>l===line?o.text:l).join(String.fromCharCode(10));item.remove()};item.appendChild(b)}
+  fixBox.appendChild(item);
+ }
+ if(!fixBox.children.length)fixBox.textContent="Sin propuestas de corrección.";
+}
+fixButton.onclick=showStreetFixes;
+$("daily-text").addEventListener("paste",()=>setTimeout(showStreetFixes,0));
+const readBeforeFix=readDailyPhoto;
+readDailyPhoto=async function(file){const before=$("daily-text").value;await readBeforeFix(file);if($("daily-text").value!==before)showStreetFixes()};
+// Sin casillas de confirmación (decisión del usuario): se informa con una línea.
+$("daily-consent").checked=true;$("daily-consent").closest("label").hidden=true;
+$("daily-vision-consent").closest("label").hidden=true;
+const privacy=document.createElement("p");privacy.className="note";privacy.textContent="Las direcciones y coordenadas se consultan en CartoCiudad y OSRM; las fotos solo van a tu PC. Nunca nombres ni códigos.";$("daily-consent").closest("label").after(privacy);
+const readAskingConsent=readDailyPhoto;
+readDailyPhoto=function(file){$("daily-vision-consent").checked=!!vision.endpoint;return readAskingConsent(file)};
 // En el móvil el aviso quedaba fuera de pantalla: se coloca junto al botón pulsado.
 for(const id of ["daily-camera","daily-gallery","daily-run","daily-reorder"]){
  const b=$(id);b.addEventListener("click",()=>{const msg=$("daily-msg");(b.parentElement.classList.contains("row")?b.parentElement:b).after(msg);msg.scrollIntoView({block:"nearest"})});
