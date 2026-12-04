@@ -1465,7 +1465,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v16","commit":"44db673","date":"2026-12-04"};
+const buildInfo={"version":"v17","commit":"487ae32","date":"2026-12-04"};
 const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Aldea Blanca","misread":["LOS OJOS"],"confirmed":"2026-12-04"},{"name":"CALLE FRANCISCO JAVIER FUMERO MATOS","official":null,"area":"","confirmed":"2026-12-04"}];
 // Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
 // Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
@@ -1667,7 +1667,23 @@ localStorage.removeItem("sm-route-cloud-key");
 // Corrector de calles: propone nombres oficiales que tengan ese mismo portal. Nunca cambia nada sin un toque.
 const streetCore=t=>{const w=String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\([^)]*\)|\bTF[ -]?\d+\b|\[REVISAR\]/g," ").replace(/\b(HDEZ|HDZ|RDEZ)\b/g,"HERNANDEZ").split(/[^A-Z0-9]+/).filter(x=>x&&!/^(CALLE|CL|C|CARRETERA|CTRA|CTR|CTE|CRA|GENERAL|GRAL|GRL|CORAL|CAMINO|CMNO|AVENIDA|AVDA|AVD|AV|DE|DEL|LA|LAS|LO|LOS|EL|A|AL)$/.test(x));return w.join("")};
 function likeness(a,b){if(!a||!b)return 0;let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const row=[i];for(let j=1;j<=b.length;j++)row[j]=Math.min(prev[j]+1,row[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=row}return 1-prev[b.length]/Math.max(a.length,b.length)}
+// Calle confirmada por el usuario y escrita a mano: se usa su nombre oficial solo si existe ese mismo portal.
+function userAlias(line){
+ const m=String(line).trim().match(/^(?:calle\s+|c\/\s*|cl\.?\s+)?(.*?[^\d\s,])[\s,]+(\d{1,4}\s*[A-Za-z]?)(?![\wÀ-ÿ])(.*)$/i);if(!m||/^(camino|avenida|avda|carretera|ctra|callej|pasaje|plaza)/i.test(m[1]))return"";
+ // normalized() ya quita CALLE, LA, LAS y DE.
+ const name=normalized(m[1]),num=m[2].replace(/\s/g,"").toUpperCase();
+ const tail=normalized(m[3]).replace(/\b(\d{5}|SAN MIGUEL|ABONA|ALDEA BLANCA|ALDEA)\b/g,"").replace(/[^A-Z0-9]/g,"");if(tail)return"";
+ const u=userStreets.find(x=>x.official&&normalized(x.name)===name);if(!u)return"";
+ const row=dailyCatalog.find(([street,n,area])=>street===u.official&&area===u.area&&String(n).toUpperCase()===num);
+ return row?u.official+" "+num+", "+u.area:"";
+}
+const resolveTyped=resolveDaily;
+resolveDaily=async function(raw){
+ const alias=corrections[correctionId(raw,$("daily-locality").value)]?"":userAlias(raw);
+ return alias?{...await resolveTyped(alias),raw}:resolveTyped(raw);
+};
 function streetOptions(line){
+ if(userAlias(line))return[];
  const m=line.match(/^(.*?[^\d\s,])[\s,]+(\d{1,4})\s*([A-Za-z])?(?![\wÀ-ÿ])(.*)$/);if(!m)return[];
  const num=m[2]+(m[3]||"").toUpperCase(),core=streetCore(m[1]),tail=streetCore(m[4]);
  const found=new Map();
