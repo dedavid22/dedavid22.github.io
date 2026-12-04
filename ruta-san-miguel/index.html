@@ -1465,7 +1465,8 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v15","commit":"98c9f2f","date":"2026-12-04"};
+const buildInfo={"version":"v16","commit":"44db673","date":"2026-12-04"};
+const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Aldea Blanca","misread":["LOS OJOS"],"confirmed":"2026-12-04"},{"name":"CALLE FRANCISCO JAVIER FUMERO MATOS","official":null,"area":"","confirmed":"2026-12-04"}];
 // Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
 // Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
 (function(root){
@@ -1495,7 +1496,7 @@ const buildInfo={"version":"v15","commit":"98c9f2f","date":"2026-12-04"};
   const byToken=sum/len-.12*Math.abs(o.length-r.length);
   return Math.min(.99,Math.max(joined,byToken));
  }
- function streets(catalog){
+ function streets(catalog,extra){
   const map=new Map();
   for(const [street,num,area] of catalog){
    const p=parts(street);if(!p.tokens.length)continue;
@@ -1503,6 +1504,12 @@ const buildInfo={"version":"v15","commit":"98c9f2f","date":"2026-12-04"};
    let g=map.get(key);if(!g){g={key,tokens:p.tokens,types:new Set(),variants:new Map()};map.set(key,g)}
    g.types.add(p.type);let v=g.variants.get(street);if(!v){v=new Map();g.variants.set(street,v)}
    const n=String(num).toUpperCase();if(!v.has(n))v.set(n,new Set());v.get(n).add(area||"");
+  }
+  // Calles confirmadas por el usuario: un alias usa los portales oficiales; si no figura en el catálogo, no tiene portales ni GPS.
+  for(const e of extra||[]){
+   const p=parts(e.name),portals=new Map();
+   for(const [street,num,area] of catalog)if(street===e.official&&(!e.area||area===e.area)){const n=String(num).toUpperCase();if(!portals.has(n))portals.set(n,new Set());portals.get(n).add(area||"")}
+   map.set("user|"+e.name,{key:"user|"+e.name,tokens:p.tokens,types:new Set([p.type]),variants:new Map([[e.official||e.name,portals]]),misread:(e.misread||[]).map(m=>parts(m).tokens.join(" "))});
   }
   return [...map.values()];
  }
@@ -1545,8 +1552,8 @@ const buildInfo={"version":"v15","commit":"98c9f2f","date":"2026-12-04"};
   return out;
  }
  // main: lectura principal; second: lectura independiente (sin la lista de calles) o null.
- function interpret(main,second,catalog){
-  const groups=streets(catalog),a=rows(main),b=second?rows(second):null;
+ function interpret(main,second,catalog,extra){
+  const groups=streets(catalog,extra),a=rows(main),b=second?rows(second):null;
   return (b?align(a,b):a.map(x=>[x,null])).map(([x,y])=>{
    const nums=x.numbers,rx=rank(x.name,nums,groups),ry=y?rank(y.name,nums,groups):null;
    const plainScore=(row,g)=>score(parts(row.name).tokens,g.tokens,false);
@@ -1568,12 +1575,15 @@ const buildInfo={"version":"v15","commit":"98c9f2f","date":"2026-12-04"};
    if(list.length)list=list.filter(c=>c.order>=list[0].order-.15).slice(0,3);
    if(chosen)list=[{g:chosen}].concat(list.filter(c=>c.g!==chosen)).slice(0,3);
    if(!chosen&&!reason)reason=list.length?"La letra no coincide con seguridad con una calle del catálogo":"Ninguna calle del catálogo se parece lo suficiente";
+   // Una mala lectura ya confirmada antes se propone la primera, pero se sigue marcando.
+   const hint=!chosen&&groups.find(g=>g.misread&&[x,y].some(r=>r&&g.misread.includes(parts(r.name).tokens.join(" "))));
+   if(hint){list=[{g:hint}].concat(list.filter(c=>c.g!==hint)).slice(0,3);reason="Lectura parecida a una calle que ya confirmaste"}
    const status=chosen&&!reason?"ok":"revisar";
    // Sin parecido suficiente: se ofrecen, solo como botón, calles que sí tienen todos esos portales.
    let weak=[];
    if(!list.length&&nums.length){const seen=new Set();weak=rx.concat(ry||[]).sort((p,q)=>q.score-p.score).filter(c=>c.fits&&c.score>=.4&&nums.every(n=>[...c.g.variants.values()].some(v=>v.has(n)))&&!seen.has(c.g)&&seen.add(c.g)).slice(0,3)}
    const top=list[0]&&list[0].g;
-   const candidates=list.map(c=>({street:official(c.g,nums).street,lines:nums.map(n=>lineFor(c.g,n))}));
+   const candidates=list.map(c=>({street:official(c.g,nums).street,lines:nums.map(n=>lineFor(c.g,n))})).filter((c,i,all)=>all.findIndex(d=>d.street===c.street)===i);
    const lines=top&&nums.length?candidates[0].lines.slice():nums.length?nums.map(n=>x.name+" "+n):[x.text];
    return {read:x.text,second:y?y.text:null,numbers:nums,status,reason,street:status==="ok"?candidates[0].street:null,
     possible:weak.map(c=>({street:official(c.g,nums).street,lines:nums.map(n=>lineFor(c.g,n))})),
@@ -1693,7 +1703,7 @@ fixButton.onclick=showStreetFixes;
 $("daily-text").addEventListener("paste",()=>setTimeout(showStreetFixes,0));
 // Lectura de foto: se contrasta con las calles reales; lo dudoso queda en [REVISAR] hasta que se confirme.
 let lastReading=null;
-function interpretReading(data){lastReading=DailyStreetReader.interpret(data.text,data.raw||null,dailyCatalog);return lastReading.flatMap(r=>r.lines)}
+function interpretReading(data){lastReading=DailyStreetReader.interpret(data.text,data.raw||null,dailyCatalog,userStreets);return lastReading.flatMap(r=>r.lines)}
 function showReading(rows){
  fixBox.replaceChildren();const doubts=rows.filter(r=>r.status!=="ok");
  const sum=document.createElement("p");sum.textContent=(rows.length-doubts.length)+" filas coinciden con calles oficiales; "+doubts.length+" por confirmar.";fixBox.appendChild(sum);
