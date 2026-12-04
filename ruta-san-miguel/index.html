@@ -50,6 +50,12 @@ body.route-only{background:#edf2f7;color:#132e46}
 .route-fix p{margin:10px 0 4px;font-weight:700}
 .route-only #daily-panel .route-fix button{display:block;width:100%;text-align:left;margin:4px 0}
 .route-only #daily-panel label[hidden]{display:none!important}
+.route-checkpoint{border:2px solid #1b7f3b;border-radius:12px;padding:4px 12px 12px;margin:10px 0;background:#eaf6ee;color:#153452;font-weight:700}
+.route-checkpoint[hidden]{display:none}
+.number-icon .num.num-done{background:#1b7f3b!important}
+.number-icon .num.num-issue{background:#a14d00!important}
+.route-noti{display:block;margin:10px 0;font-weight:700}
+.route-noti textarea{display:block;width:100%;margin-top:5px;padding:8px;font:inherit}
 
 </style>
 </head><body>
@@ -1099,7 +1105,10 @@ const dailySave=()=>localStorage.setItem(dailyKey,JSON.stringify(daily));
 const correctionKey="sm-route-corrections-v1";
 let corrections={};try{corrections=JSON.parse(localStorage.getItem(correctionKey)||"{}")}catch(e){}
 const correctionId=(raw,zone)=>normalized(zone)+"|"+String(raw).normalize("NFC").trim().toLowerCase();
-const countMismatch=()=>!!daily.expected&&daily.expected!==daily.stops.reduce((a,s)=>a+countOf(s),0);
+const notesOf=s=>Math.min(countOf(s),Math.max(0,Number(s.notes)||0));
+const parcelTotal=stops=>stops.reduce((a,s)=>a+countOf(s)-notesOf(s),0);
+const mixLabel=(parcels,notes)=>[parcels?parcels+(parcels===1?" paquete":" paquetes"):"",notes?notes+(notes===1?" notificación":" notificaciones"):""].filter(Boolean).join(" + ");
+const countMismatch=()=>!!daily.expected&&daily.expected!==parcelTotal(daily.stops);
 const pointKey=p=>Number(p.lat).toFixed(6)+","+Number(p.lon).toFixed(6);
 const dp=document.createElement("section");dp.id="daily-panel";
 dp.style.cssText="display:none;position:absolute;z-index:1250;inset:calc(120px + env(safe-area-inset-top)) 7px calc(76px + env(safe-area-inset-bottom));background:white;border-radius:14px;padding:13px;overflow:auto;box-shadow:0 4px 24px #0005";
@@ -1354,7 +1363,8 @@ function renderDaily(){let changed=false,invalidPlan=false;for(const s of daily.
  root.appendChild(summary);renderFocus();
  if(daily.matrixCache)dailyNote(root,"Matriz vial guardada: "+new Date(daily.matrixCache.at).toLocaleString()+" · recalculable sin red entre estos puntos; no es tráfico actual.");
  if(!navigator.onLine)dailyNote(root,"SIN COBERTURA: no se calculan vías nuevas. Usa mapas offline descargados y respeta señalización.",true);
- if(daily.expected&&daily.expected!==total)dailyNote(root,"REVISAR: PDA "+daily.expected+" ≠ "+total+" envíos importados.",true);
+ const notesTotal=daily.stops.reduce((a,s)=>a+notesOf(s),0);if(notesTotal)dailyNote(root,"En ruta: "+mixLabel(total-notesTotal,notesTotal));
+ if(daily.expected&&daily.expected!==parcelTotal(daily.stops))dailyNote(root,"REVISAR: PDA "+daily.expected+" ≠ "+parcelTotal(daily.stops)+" paquetes importados.",true);
  if(daily.routeError)dailyNote(root,daily.routeError,true);
  if(daily.engine)dailyNote(root,"Motor: "+daily.engine+" · "+(daily.mode||""));if(daily.schedule&&!daily.routeError)dailyNote(root,"Fin estimado "+formatTime(daily.schedule.finish)+" · conducción "+Math.ceil(daily.schedule.drive/60)+" min · entregas "+Math.ceil(daily.schedule.service/60)+" min · esperas "+Math.ceil(daily.schedule.waiting/60)+" min"+(daily.schedule.late?" · horarios en conflicto":"")+(daily.stops.some(s=>!s.done&&(s.error||s.blockedRoute))?" · excluye paradas no localizadas":""),!!daily.schedule.late);const legs=daily.stops.filter(s=>!s.done&&s.leg).map(s=>s.leg);if(legs.length&&!daily.routeError){dailyNote(root,"Tramos calculados pendientes: "+(legs.reduce((a,l)=>a+l.meters,0)/1000).toFixed(2)+" km · "+Math.ceil(legs.reduce((a,l)=>a+l.seconds,0)/60)+" min estimados. "+legs.filter(l=>l.detour).length+" rodeos a revisar.");}
  if(daily.geometry?.length>1)L.polyline(daily.geometry,{color:"#1969af",weight:5,opacity:.8}).addTo(dailyLayer);
@@ -1367,6 +1377,7 @@ function renderDaily(){let changed=false,invalidPlan=false;for(const s of daily.
  head.textContent=(complete?"✓ ":s.error||s.blockedRoute?"⚠ ":(++n)+". ")+(s.name||s.raw);
  if(countOf(s)>1)head.textContent+=" · "+managedOf(s)+"/"+countOf(s)+" envíos";
  row.appendChild(head);
+ if(notesOf(s))dailyNote(row,"En esta casa: "+mixLabel(countOf(s)-notesOf(s),notesOf(s)),true);
  dailyNote(row,"Estado: "+DailyRouteCore.classify(s),!!s.error);if(s.source)dailyNote(row,"Fuente: "+s.source);if(s.outcomes?.length)dailyNote(row,"Gestionados: "+s.outcomes.map(o=>o.type==="incidencia"?"Incidencia: "+o.reason:"Entregado").join(" · "));if(s.meta?.load)dailyNote(row,"Paquete: "+s.meta.load);if(s.meta?.note)dailyNote(row,"Nota: "+s.meta.note);if(s.meta?.priority==="urgent")dailyNote(row,"PRIORITARIO",true);if(!complete&&s.timing&&!daily.routeError)dailyNote(row,"Llegada estimada "+formatTime(s.timing.eta)+(s.timing.late?" · fuera de horario":"")+(s.timing.wait?" · espera "+Math.ceil(s.timing.wait/60)+" min":""),!!s.timing.late);
  if(!complete&&s.leg&&!daily.routeError){
  dailyNote(row,(s.leg.meters/1000).toFixed(2)+" km · "+Math.ceil(s.leg.seconds/60)+" min estimados por carretera desde parada anterior");
@@ -1412,7 +1423,7 @@ function groupPending(all){
  const out=[];
  for(const p of all.filter(x=>managedOf(x)<countOf(x))){
  const existing=out.find(x=>JSON.stringify(x.meta||{})===JSON.stringify(p.meta||{})&&(p.error?x.error&&x.raw===p.raw:!x.error&&x.num===p.num&&normalized(x.name)===normalized(p.name)&&distance([x.lat,x.lon],[p.lat,p.lon])<12));
- if(existing){existing.managed=managedOf(existing)+managedOf(p);existing.count=countOf(existing)+countOf(p);existing.outcomes=[...(existing.outcomes||[]),...(p.outcomes||[])];existing.done=false}
+ if(existing){existing.managed=managedOf(existing)+managedOf(p);existing.notes=notesOf(existing)+notesOf(p);existing.count=countOf(existing)+countOf(p);existing.outcomes=[...(existing.outcomes||[]),...(p.outcomes||[])];existing.done=false}
  else out.push({...p,count:countOf(p),managed:managedOf(p),done:false});
  }
  return out;
@@ -1427,17 +1438,18 @@ async function runDaily(reorder=false,keepOrigin=false){
  if(reorder){all=daily.stops;expected=expected||daily.expected||0}
  else{
  const lines=DailyRouteCore.expand($("daily-text").value);
+ const notis=$("daily-noti-text")?DailyRouteCore.expand($("daily-noti-text").value):[],parcels=lines.length;lines.push(...notis);
  if(!lines.length)throw Error("Introduce o fotografía el listado.");
  if(lines.length>200)throw Error("Más de 200 envíos; divide por sectores.");
  if(daily.stops.length&&!confirm("¿Sustituir la ruta guardada?"))return;
  all=[];const cache=new Map();
- for(let i=0;i<lines.length;i++){dm("Verificando "+(i+1)+"/"+lines.length);if(!cache.has(lines[i]))cache.set(lines[i],await resolveDaily(lines[i]));all.push({...cache.get(lines[i])})}
+ for(let i=0;i<lines.length;i++){dm("Verificando "+(i+1)+"/"+lines.length);if(!cache.has(lines[i]))cache.set(lines[i],await resolveDaily(lines[i]));all.push({...cache.get(lines[i]),notes:i<parcels?0:countOf(cache.get(lines[i]))})}
  }
  const completed=all.filter(x=>managedOf(x)>=countOf(x)),grouped=groupPending(all),pending=grouped.filter(x=>!x.error),unresolved=grouped.filter(x=>x.error);
  // Save all items before network routing. If it fails, do not erase or silently omit addresses.
  const previous=daily;
  daily={matrixCache:reorder?previous.matrixCache:null,origin:dailyOrigin,expected,returnOffice:$("daily-return").checked,sectorMode:$("daily-sector").value,departure:$("daily-depart").value,geometry:null,stops:[...completed,...pending,...unresolved],routeError:null};
- const actual=daily.stops.reduce((a,s)=>a+countOf(s),0);
+ const actual=parcelTotal(daily.stops);
  if(expected&&expected!==actual){daily.routeError="REVISAR cantidad: "+actual+" leídos, "+expected+" en PDA. Corrige el listado antes de navegar.";dailySave();renderDaily();dm(daily.routeError);return}
  dailySave();renderDaily();showOrigin();
  if(!pending.length){dm(unresolved.length?"Quedan portales sin confirmar. Revísalos en el checklist.":"No hay pendientes.");return}
@@ -1465,7 +1477,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v17","commit":"487ae32","date":"2026-12-04"};
+const buildInfo={"version":"v18","commit":"251ee55","date":"2026-12-04"};
 const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Aldea Blanca","misread":["LOS OJOS"],"confirmed":"2026-12-04"},{"name":"CALLE FRANCISCO JAVIER FUMERO MATOS","official":null,"area":"","confirmed":"2026-12-04"}];
 // Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
 // Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
@@ -1618,6 +1630,8 @@ const planStart=$("daily-office").parentElement;const planEnd=$("daily-run");con
 dp.insertBefore(plan,planStart);
 for(const node of after.slice(after.indexOf(planStart),after.indexOf(planEnd)+1))plan.appendChild(node);
 $("daily-run").textContent="Calcular ruta";
+const notiLabel=document.createElement("label");notiLabel.className="route-noti";notiLabel.textContent="Notificaciones (opcional, una dirección por línea)";
+const notiBox=document.createElement("textarea");notiBox.id="daily-noti-text";notiBox.rows=3;notiBox.placeholder="Calle Hoyo 13, Las Zocas";notiLabel.appendChild(notiBox);plan.insertBefore(notiLabel,planEnd);
 $("daily-sector").options[0].textContent="Automático · completar sectores";
 const options=document.createElement("details");options.className="route-card route-options";const summary=document.createElement("summary");summary.textContent="Opciones avanzadas y mantenimiento";options.appendChild(summary);
 dp.insertBefore(options,$("daily-add-text").parentElement);
@@ -1661,6 +1675,25 @@ if("speechSynthesis" in window){
   u.lang="es-ES";speechSynthesis.cancel();speechSynthesis.speak(u);
  };
 }
+// Punto de control: lo ya entregado se queda en el mapa y arriba se ve por dónde vas.
+const checkpoint=document.createElement("div");checkpoint.id="daily-checkpoint";checkpoint.className="route-checkpoint";$("daily-focus").before(checkpoint);
+const renderPending=renderDaily;
+renderDaily=function(){
+ renderPending();checkpoint.replaceChildren();let last=null;
+ for(const s of daily.stops){
+  if(managedOf(s)<countOf(s))continue;
+  const o=(s.outcomes||[]).filter(x=>x.type==="gestionado").pop(),at=o?new Date(o.at).toLocaleTimeString("es-ES",{timeZone:"Atlantic/Canary",hour:"2-digit",minute:"2-digit"}):"";
+  if(o&&(!last||o.at>last.o.at))last={s,o,at};
+  if(!Number.isFinite(s.lat)||!Number.isFinite(s.lon)||!insideMunicipality(s.lat,s.lon))continue;
+  L.marker([s.lat,s.lon],{icon:L.divIcon({className:"number-icon",html:'<span class="num '+(o?"num-done":"num-issue")+'">'+(o?"✓":"!")+'</span>',iconSize:[1,1]})}).addTo(dailyLayer).bindPopup(safe((s.name||s.raw)+(o?" · entregado "+at:" · incidencia")));
+ }
+ checkpoint.hidden=!last;if(!last)return;
+ const total=daily.stops.reduce((a,s)=>a+countOf(s),0),done=daily.stops.reduce((a,s)=>a+managedOf(s),0);
+ const text=document.createElement("p");text.textContent="✓ Último entregado "+last.at+": "+(last.s.name||last.s.raw)+" · "+done+"/"+total+" envíos";checkpoint.appendChild(text);
+ if(Number.isFinite(last.s.lat))dailyButton(checkpoint,"Ver en mapa",()=>{dp.style.display="none";map.setView([last.s.lat,last.s.lon],18)});
+ dailyButton(checkpoint,"Deshacer",()=>{const s=last.s;s.outcomes.splice(s.outcomes.lastIndexOf(last.o),1);s.managed=Math.max(0,managedOf(s)-1);s.done=false;dailySave();renderDaily()});
+};
+renderDaily();
 const stamp=document.createElement("p");stamp.className="note";stamp.id="build-info";stamp.textContent="Versión "+buildInfo.version+" · commit "+buildInfo.commit+" · "+buildInfo.date;dp.appendChild(stamp);
 // Sin servicios de pago: se borra la clave que la v13 pudo guardar.
 localStorage.removeItem("sm-route-cloud-key");
