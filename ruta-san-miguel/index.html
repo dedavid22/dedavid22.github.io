@@ -1140,7 +1140,7 @@ async function readDailyPhoto(file){
  const image=await photoDataUrl(file);
  const r=await fetch(vision.endpoint+"/ocr",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+vision.key},body:JSON.stringify({image}),signal:AbortSignal.timeout(190000)});
  const data=await r.json();if(!r.ok||!data.text)throw Error(data.error||"Lector IA no disponible");
- const lines=DailyRouteCore.expand(data.text);
+ const lines=typeof interpretReading==="function"?interpretReading(data):DailyRouteCore.expand(data.text);
  $("daily-text").value=lines.join("\n");
  dm("IA: "+lines.length+" entregas reconocidas. Compara con el total de la PDA y revisa [REVISAR].");return
  }
@@ -1465,7 +1465,126 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v14","commit":"6974fa8","date":"2026-12-03"};
+const buildInfo={"version":"v15","commit":"98c9f2f","date":"2026-12-04"};
+// Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
+// Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
+(function(root){
+ const plain=t=>String(t||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase();
+ const ABBR={HDEZ:"HERNANDEZ",HDZ:"HERNANDEZ",GRL:"GENERAL",GRAL:"GENERAL",GERAL:"GENERAL",CTRA:"CARRETERA",CTR:"CARRETERA",CTE:"CARRETERA",CRA:"CARRETERA",CTA:"CARRETERA",TRANSVERSAL:"TRAVESIA",AVDA:"AVENIDA",AVD:"AVENIDA",AV:"AVENIDA",CMNO:"CAMINO",CL:"CALLE"};
+ const SKIP=new Set("CALLE CAMINO AVENIDA CARRETERA TRAVESIA RONDA LUGAR URBANIZACION GENERAL TF PP C DE DEL LA LAS LO LOS EL A AL".split(" "));
+ function parts(name){
+  const words=plain(name).replace(/\[REVISAR\]/g," ").split(/[^A-Z0-9]+/).filter(Boolean).map(w=>ABBR[w]||w);
+  const tokens=words.filter((w,i)=>!SKIP.has(w)&&!/^\d+$/.test(w)&&w!==words[i-1]);
+  const type=["TRAVESIA","CAMINO","AVENIDA","CARRETERA"].find(t=>words.includes(t))||(words.includes("GENERAL")?"CARRETERA":"");
+  return {tokens,type};
+ }
+ // Distancia de edición; con "hand" abarata las letras que se confunden en escritura manual.
+ const PAIRS=new Set("UN NR RV AO AU EC IJ IL GJ GQ MN OU CG BV HN OE".split(" "));
+ function similar(a,b,hand){
+  if(!a||!b)return 0;let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){const row=[i];for(let j=1;j<=b.length;j++){const x=a[i-1],y=b[j-1],sub=x===y?0:hand&&(PAIRS.has(x+y)||PAIRS.has(y+x))?.5:1;row[j]=Math.min(prev[j]+1,row[j-1]+1,prev[j-1]+sub)}prev=row}
+  return Math.max(0,1-prev[b.length]/Math.max(a.length,b.length));
+ }
+ // Los nombres oficiales vienen truncados a veces ("COOPERAT" por "Cooperativa").
+ const sameToken=(read,official)=>read===official||official.length>=7&&read.startsWith(official);
+ const isExact=(r,o)=>r.length===o.length&&r.every((t,i)=>sameToken(t,o[i]));
+ function score(r,o,hand){
+  if(!r.length||!o.length)return 0;if(isExact(r,o))return 1;
+  const joined=similar(r.join(""),o.join(""),hand);
+  let sum=0,len=0;for(const t of r){sum+=t.length*Math.max(...o.map(x=>sameToken(t,x)?1:similar(t,x,hand)));len+=t.length}
+  const byToken=sum/len-.12*Math.abs(o.length-r.length);
+  return Math.min(.99,Math.max(joined,byToken));
+ }
+ function streets(catalog){
+  const map=new Map();
+  for(const [street,num,area] of catalog){
+   const p=parts(street);if(!p.tokens.length)continue;
+   const key=p.tokens.join(" ")+"|"+(p.type==="TRAVESIA"?"TRAVESIA":"");
+   let g=map.get(key);if(!g){g={key,tokens:p.tokens,types:new Set(),variants:new Map()};map.set(key,g)}
+   g.types.add(p.type);let v=g.variants.get(street);if(!v){v=new Map();g.variants.set(street,v)}
+   const n=String(num).toUpperCase();if(!v.has(n))v.set(n,new Set());v.get(n).add(area||"");
+  }
+  return [...map.values()];
+ }
+ const typeFits=(read,g)=>read===""?!g.types.has("TRAVESIA"):g.types.has(read);
+ function rank(name,numbers,groups){
+  const p=parts(name);
+  return groups.map(g=>{
+   const s=score(p.tokens,g.tokens,true),fits=typeFits(p.type,g);
+   const known=numbers.filter(n=>[...g.variants.values()].some(v=>v.has(n))).length;
+   return {g,score:s,fits,exact:isExact(p.tokens,g.tokens)&&fits,order:s+(numbers.length?.06*known/numbers.length:0)-(fits?0:.05)};
+  }).sort((a,b)=>b.order-a.order);
+ }
+ // Variante oficial que más portales de la fila contiene.
+ function official(g,numbers){
+  const list=[...g.variants].map(([street,v])=>({street,v,known:numbers.filter(n=>v.has(n)).length,size:v.size}));
+  list.sort((a,b)=>b.known-a.known||b.size-a.size);return list[0];
+ }
+ function lineFor(g,num){
+  const o=official(g,[num]),areas=o.v.get(num);
+  return o.street+" "+num+(areas&&areas.size===1&&[...areas][0]?", "+[...areas][0]:"");
+ }
+ function parseRow(raw){
+  const text=String(raw).trim().replace(/^[\s•*\-–—]+/,"").replace(/[\s.,\-–—]+$/,"").replace(/\[REVISAR\]/gi," ").replace(/\s+/g," ").trim();
+  const m=text.match(/^(.*?[^\d\s,\-–—\/])[\s,]+(\d{1,4}\s*[A-Za-z]?(?:\s*(?:[-–—\/,+]|\s[ye]\s)\s*\d{1,4}\s*[A-Za-z]?)*)$/);
+  const numbers=m?m[2].match(/\d{1,4}(?:\s*[A-Za-z](?![A-Za-z]))?/g).map(n=>n.replace(/\s/g,"").toUpperCase()).filter(Boolean):[];
+  return {text,name:m?m[1].trim():text,numbers,doubt:/\[REVISAR\]/i.test(raw)};
+ }
+ const rows=text=>String(text||"").split(/\r?\n/).filter(l=>/[A-Za-zÀ-ÿ0-9]/.test(l)).map(parseRow);
+ // Empareja dos lecturas de la misma hoja aunque una se haya saltado o partido una fila.
+ function align(a,b){
+  const n=a.length,m=b.length,value=(x,y)=>(x.numbers.join()===y.numbers.join()?1:0)+similar(parts(x.name).tokens.join(""),parts(y.name).tokens.join(""),true)-.6;
+  const t=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)t[i][j]=Math.max(t[i+1][j],t[i][j+1],t[i+1][j+1]+value(a[i],b[j]));
+  const out=[];let i=0,j=0;
+  while(i<n){
+   if(j<m&&t[i][j]===t[i+1][j+1]+value(a[i],b[j])){out.push([a[i],b[j]]);i++;j++}
+   else if(j<m&&t[i][j]===t[i][j+1])j++;
+   else{out.push([a[i],null]);i++}
+  }
+  return out;
+ }
+ // main: lectura principal; second: lectura independiente (sin la lista de calles) o null.
+ function interpret(main,second,catalog){
+  const groups=streets(catalog),a=rows(main),b=second?rows(second):null;
+  return (b?align(a,b):a.map(x=>[x,null])).map(([x,y])=>{
+   const nums=x.numbers,rx=rank(x.name,nums,groups),ry=y?rank(y.name,nums,groups):null;
+   const plainScore=(row,g)=>score(parts(row.name).tokens,g.tokens,false);
+   let chosen=null;
+   const exact=[rx[0],ry&&ry[0]].find(c=>c&&c.exact);
+   if(exact){
+    const other=ry?(rx[0].exact&&rx[0].g===exact.g?y:x):null;
+    const clash=ry&&rx[0].exact&&ry[0].exact&&rx[0].g!==ry[0].g;
+    if(!clash&&(!other||plainScore(other,exact.g)>=.85))chosen=exact.g;
+   }else if(ry&&rx[0].g===ry[0].g&&[rx,ry].every(r=>r[0].fits&&r[0].score>=.9&&r[0].order-r[1].order>=.1))chosen=rx[0].g;
+   let reason="";
+   if(b&&!y)reason="La segunda lectura no ve esta fila";
+   else if(!nums.length)reason="Sin número de portal legible";
+   else if(y&&y.numbers.join()!==nums.join())reason="Las dos lecturas difieren en los números ("+nums.join("-")+" / "+(y.numbers.join("-")||"ninguno")+")";
+   else if(x.doubt||y&&y.doubt)reason="El lector marcó una parte como ilegible";
+   const best=new Map();
+   for(const c of rx.slice(0,6).concat(ry?ry.slice(0,6):[])){const old=best.get(c.g);if(!old||old.order<c.order)best.set(c.g,c)}
+   let list=[...best.values()].filter(c=>c.score>=.6).sort((p,q)=>q.order-p.order);
+   if(list.length)list=list.filter(c=>c.order>=list[0].order-.15).slice(0,3);
+   if(chosen)list=[{g:chosen}].concat(list.filter(c=>c.g!==chosen)).slice(0,3);
+   if(!chosen&&!reason)reason=list.length?"La letra no coincide con seguridad con una calle del catálogo":"Ninguna calle del catálogo se parece lo suficiente";
+   const status=chosen&&!reason?"ok":"revisar";
+   // Sin parecido suficiente: se ofrecen, solo como botón, calles que sí tienen todos esos portales.
+   let weak=[];
+   if(!list.length&&nums.length){const seen=new Set();weak=rx.concat(ry||[]).sort((p,q)=>q.score-p.score).filter(c=>c.fits&&c.score>=.4&&nums.every(n=>[...c.g.variants.values()].some(v=>v.has(n)))&&!seen.has(c.g)&&seen.add(c.g)).slice(0,3)}
+   const top=list[0]&&list[0].g;
+   const candidates=list.map(c=>({street:official(c.g,nums).street,lines:nums.map(n=>lineFor(c.g,n))}));
+   const lines=top&&nums.length?candidates[0].lines.slice():nums.length?nums.map(n=>x.name+" "+n):[x.text];
+   return {read:x.text,second:y?y.text:null,numbers:nums,status,reason,street:status==="ok"?candidates[0].street:null,
+    possible:weak.map(c=>({street:official(c.g,nums).street,lines:nums.map(n=>lineFor(c.g,n))})),
+    candidates,asRead:nums.length?nums.map(n=>x.name+" "+n):[x.text],
+    missing:top?nums.filter(n=>![...top.variants.values()].some(v=>v.has(n))):[],
+    lines:status==="ok"?lines:lines.map(l=>l+" [REVISAR]")};
+  });
+ }
+ root.DailyStreetReader={interpret,streets,parseRow};
+})(typeof globalThis==="object"?globalThis:this);
+
 // Dedicated route-only workspace. Original app remains unchanged.
 document.body.classList.add("route-only");
 const locSelect=$("daily-locality");
@@ -1572,8 +1691,27 @@ function showStreetFixes(){
 }
 fixButton.onclick=showStreetFixes;
 $("daily-text").addEventListener("paste",()=>setTimeout(showStreetFixes,0));
+// Lectura de foto: se contrasta con las calles reales; lo dudoso queda en [REVISAR] hasta que se confirme.
+let lastReading=null;
+function interpretReading(data){lastReading=DailyStreetReader.interpret(data.text,data.raw||null,dailyCatalog);return lastReading.flatMap(r=>r.lines)}
+function showReading(rows){
+ fixBox.replaceChildren();const doubts=rows.filter(r=>r.status!=="ok");
+ const sum=document.createElement("p");sum.textContent=(rows.length-doubts.length)+" filas coinciden con calles oficiales; "+doubts.length+" por confirmar.";fixBox.appendChild(sum);
+ for(const r of rows){
+  if(r.status==="ok"){if(r.missing.length){const p=document.createElement("p");p.textContent=r.street+": sin portal oficial "+r.missing.join(", ")+". Confírmalo en la puerta.";fixBox.appendChild(p)}continue}
+  const item=document.createElement("div");item.className="route-doubt";const head=document.createElement("p");
+  head.textContent="Leído «"+r.read+"»"+(r.second&&r.second!==r.read?" / «"+r.second+"»":"")+". "+r.reason+"."+(r.missing.length?" Sin portal oficial "+r.missing.join(", ")+": compara el número con la hoja.":"");item.appendChild(head);
+  const choose=(label,lines)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{
+   const all=$("daily-text").value.split(String.fromCharCode(10)),at=all.indexOf(r.lines[0]);if(at<0){head.textContent="La fila ya se editó a mano.";return}
+   all.splice(at,r.lines.length,...lines);$("daily-text").value=all.join(String.fromCharCode(10));item.remove()};item.appendChild(b)};
+  for(const c of r.candidates)if(r.numbers.length)choose(c.street+" "+r.numbers.join("-"),c.lines);
+  for(const c of r.possible)choose("Poco parecida, tiene esos portales: "+c.street+" "+r.numbers.join("-"),c.lines);
+  choose("Dejar como se leyó",r.asRead);
+  fixBox.appendChild(item);
+ }
+}
 const readBeforeFix=readDailyPhoto;
-readDailyPhoto=async function(file){const before=$("daily-text").value;await readBeforeFix(file);if($("daily-text").value!==before)showStreetFixes()};
+readDailyPhoto=async function(file){const before=$("daily-text").value;lastReading=null;await readBeforeFix(file);if(lastReading)showReading(lastReading);else if($("daily-text").value!==before)showStreetFixes()};
 // Sin casillas de confirmación (decisión del usuario): se informa con una línea.
 $("daily-consent").checked=true;$("daily-consent").closest("label").hidden=true;
 $("daily-vision-consent").closest("label").hidden=true;
