@@ -1477,7 +1477,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v18","commit":"251ee55","date":"2026-12-04"};
+const buildInfo={"version":"v19","commit":"c9656b7","date":"2026-12-07"};
 const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Aldea Blanca","misread":["LOS OJOS"],"confirmed":"2026-12-04"},{"name":"CALLE FRANCISCO JAVIER FUMERO MATOS","official":null,"area":"","confirmed":"2026-12-04"}];
 // Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
 // Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
@@ -1544,7 +1544,7 @@ const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Ald
   return o.street+" "+num+(areas&&areas.size===1&&[...areas][0]?", "+[...areas][0]:"");
  }
  function parseRow(raw){
-  const text=String(raw).trim().replace(/^[\s•*\-–—]+/,"").replace(/[\s.,\-–—]+$/,"").replace(/\[REVISAR\]/gi," ").replace(/\s+/g," ").trim();
+  const text=String(raw).trim().replace(/^[\s•*\-–—]+/,"").replace(/[\s.,\-–—]+$/,"").replace(/\[REVISAR\]/gi," ").replace(/[_|*"'\u0060~]+/g," ").replace(/\s+/g," ").trim().replace(/[\s.,\-–—]+$/,"");
   const m=text.match(/^(.*?[^\d\s,\-–—\/])[\s,]+(\d{1,4}\s*[A-Za-z]?(?:\s*(?:[-–—\/,+]|\s[ye]\s)\s*\d{1,4}\s*[A-Za-z]?)*)$/);
   const numbers=m?m[2].match(/\d{1,4}(?:\s*[A-Za-z](?![A-Za-z]))?/g).map(n=>n.replace(/\s/g,"").toUpperCase()).filter(Boolean):[];
   return {text,name:m?m[1].trim():text,numbers,doubt:/\[REVISAR\]/i.test(raw)};
@@ -1715,18 +1715,19 @@ resolveDaily=async function(raw){
  const alias=corrections[correctionId(raw,$("daily-locality").value)]?"":userAlias(raw);
  return alias?{...await resolveTyped(alias),raw}:resolveTyped(raw);
 };
+// Texto pegado, escrito o de OCR impreso: se cruza con el callejero igual que la lectura del PC.
 function streetOptions(line){
  if(userAlias(line))return[];
- const m=line.match(/^(.*?[^\d\s,])[\s,]+(\d{1,4})\s*([A-Za-z])?(?![\wÀ-ÿ])(.*)$/);if(!m)return[];
- const num=m[2]+(m[3]||"").toUpperCase(),core=streetCore(m[1]),tail=streetCore(m[4]);
- const found=new Map();
- for(const [street,n,area] of dailyCatalog){if(String(n).toUpperCase()!==num)continue;const c=streetCore(street),score=likeness(core,c);if(score<.45)continue;const id=street+"|"+area;if(!found.has(id))found.set(id,{street,area,num,score,exact:c===core,text:street+" "+num+(area?", "+area:"")})}
- let list=[...found.values()].sort((a,b)=>b.score-a.score);
- const exact=list.filter(o=>o.exact);
- if(exact.length){if(exact.length===1)return[];if(tail&&exact.some(o=>streetCore(o.area).includes(tail)))return[];return exact.slice(0,4)}
- // Si otra calle se parece mucho más pero no tiene ese portal, no se proponen las lejanas.
- const near=nearestStreet(core);
- return list.filter(o=>o.score>=near.score-(near.score>=.7?.05:.12)).slice(0,3);
+ const m=line.replace(/\[REVISAR\]/gi,"").trim().match(/^(.*?[^\d\s,\-\/][\s,]+\d{1,4}\s*[A-Za-z]?(?:\s*[-\/]\s*\d{1,4}\s*[A-Za-z]?)*)\s*(,.*)?$/);if(!m)return[];
+ const row=DailyStreetReader.interpret(m[1],null,dailyCatalog,userStreets)[0];if(!row||!row.numbers.length)return[];
+ const typed=streetCore(DailyStreetReader.parseRow(m[1]).name),tail=streetCore(m[2]||"");
+ const areas=new Map();
+ for(const [street,n,area] of dailyCatalog)if(row.numbers.length===1&&String(n).toUpperCase()===row.numbers[0]&&streetCore(street)===typed)areas.set(street+"|"+area,{area,text:street+" "+n+(area?", "+area:"")});
+ if(areas.size){const list=[...areas.values()];if(list.length===1||tail&&list.some(o=>streetCore(o.area).includes(tail)))return[];return list.slice(0,4)}
+ if(row.candidates.some(c=>streetCore(c.street)===typed))return[];
+ const missing=c=>row.numbers.filter(n=>!dailyCatalog.some(([street,num])=>street===c.street&&String(num).toUpperCase()===n));
+ return row.candidates.concat(row.possible).filter(c=>missing(c).length<row.numbers.length||likeness(typed,streetCore(c.street))>=.65).slice(0,3)
+  .map(c=>{const none=missing(c),text=c.lines.join(String.fromCharCode(10));return{text,label:text+(none.length?" (sin portal oficial "+none.join(", ")+")":"")}});
 }
 function nearestStreet(core){let best={street:"",score:0};for(const [street] of dailyCatalog){const score=likeness(core,streetCore(street));if(score>best.score)best={street,score}}return best}
 function missingPortal(line){
@@ -1743,7 +1744,7 @@ function showStreetFixes(){
   if(!line.trim()||seen.has(line))continue;seen.add(line);const options=streetOptions(line.trim());
   if(!options.length){const note=missingPortal(line.trim());if(note){const p=document.createElement("p");p.textContent=note;fixBox.appendChild(p)}continue}
   const item=document.createElement("div");const head=document.createElement("p");head.textContent="¿"+line.trim()+"? Elige solo si coincide con la hoja:";item.appendChild(head);
-  for(const o of options){const b=document.createElement("button");b.type="button";b.textContent=o.text;b.onclick=()=>{$("daily-text").value=$("daily-text").value.split(/\r?\n/).map(l=>l===line?o.text:l).join(String.fromCharCode(10));item.remove()};item.appendChild(b)}
+  for(const o of options){const b=document.createElement("button");b.type="button";b.textContent=o.label||o.text;b.onclick=()=>{$("daily-text").value=$("daily-text").value.split(/\r?\n/).map(l=>l===line?o.text:l).join(String.fromCharCode(10));item.remove()};item.appendChild(b)}
   fixBox.appendChild(item);
  }
  if(!fixBox.children.length)fixBox.textContent="Sin propuestas de corrección.";
