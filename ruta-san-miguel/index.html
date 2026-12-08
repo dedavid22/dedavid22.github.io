@@ -1477,7 +1477,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v20","commit":"0ffc202","date":"2026-12-08"};
+const buildInfo={"version":"v21","commit":"5401574","date":"2026-12-08"};
 const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Aldea Blanca","misread":["LOS OJOS"],"confirmed":"2026-12-04"},{"name":"CALLE FRANCISCO JAVIER FUMERO MATOS","official":null,"area":"","confirmed":"2026-12-04"}];
 // Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
 // Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
@@ -1716,15 +1716,17 @@ resolveDaily=async function(raw){
  return alias?{...await resolveTyped(alias),raw}:resolveTyped(raw);
 };
 // Texto pegado, escrito o de OCR impreso: se cruza con el callejero igual que la lectura del PC.
+const bareLocality=/(\d\s*[A-Za-z]?)\s+((?:\d{5}\s+)?(?:san miguel(?:\s+de\s+abona)?|aldea blanca|la aldea|las zocas|el roque|tamaide|el front[oó]n|guargacho|oroteanda|golf del sur|las chafiras|llano del camello)(?:\s+\d{5})?)$/i;
 function streetOptions(line){
  if(userAlias(line))return[];
- const m=line.replace(/\[REVISAR\]/gi,"").trim().match(/^(.*?[^\d\s,\-\/][\s,]+\d{1,4}\s*[A-Za-z]?(?:\s*[-\/]\s*\d{1,4}\s*[A-Za-z]?)*)\s*(,.*)?$/);if(!m)return[];
+ const doubt=/\[REVISAR\]/i.test(line);
+ const m=line.replace(/\[REVISAR\]/gi,"").trim().replace(bareLocality,"$1, $2").match(/^(.*?[^\d\s,\-\/][\s,]+\d{1,4}\s*[A-Za-z]?(?:\s*[-\/]\s*\d{1,4}\s*[A-Za-z]?)*)\s*(,.*)?$/);if(!m)return[];
  const row=DailyStreetReader.interpret(m[1],null,dailyCatalog,userStreets)[0];if(!row||!row.numbers.length)return[];
  const typed=streetCore(DailyStreetReader.parseRow(m[1]).name),tail=streetCore(m[2]||"");
  const areas=new Map();
  for(const [street,n,area] of dailyCatalog)if(row.numbers.length===1&&String(n).toUpperCase()===row.numbers[0]&&streetCore(street)===typed)areas.set(street+"|"+area,{area,text:street+" "+n+(area?", "+area:"")});
- if(areas.size){const list=[...areas.values()];if(list.length===1||tail&&list.some(o=>streetCore(o.area).includes(tail)))return[];return list.slice(0,4)}
- if(row.candidates.some(c=>streetCore(c.street)===typed))return[];
+ if(areas.size){const list=[...areas.values()],match=tail?list.filter(o=>streetCore(o.area).includes(tail)):[];if(match.length||list.length===1)return doubt?(match.length?match:list):[];return list.slice(0,4)}
+ if(!doubt&&row.candidates.some(c=>streetCore(c.street)===typed))return[];
  const missing=c=>row.numbers.filter(n=>!dailyCatalog.some(([street,num])=>street===c.street&&String(num).toUpperCase()===n));
  return row.candidates.concat(row.possible).filter(c=>missing(c).length<row.numbers.length||likeness(typed,streetCore(c.street))>=.65).slice(0,3)
   .map(c=>{const none=missing(c),text=c.lines.join(String.fromCharCode(10));return{text,label:text+(none.length?" (sin portal oficial "+none.join(", ")+")":"")}});
