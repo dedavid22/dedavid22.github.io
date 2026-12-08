@@ -1153,7 +1153,7 @@ async function readDailyPhoto(file){
  $("daily-text").value=lines.join("\n");
  dm("IA: "+lines.length+" entregas reconocidas. Compara con el total de la PDA y revisa [REVISAR].");return
  }
- if($("daily-vision-consent").checked){dm("No hay lector IA emparejado. Configúralo; no se ha modificado el listado.");return}
+ if($("daily-vision-consent").checked){dm("Este teléfono no está emparejado con el lector del PC. Toca «Configurar lector IA» y pega el enlace privado. No se ha modificado el listado.");return}
  dm("Leyendo texto impreso…");const worker=await getPhotoWorker(),bitmap=await createImageBitmap(file),canvas=document.createElement("canvas");
  const scale=Math.min(1,3000/Math.max(bitmap.width,bitmap.height));canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
  const ctx=canvas.getContext("2d");ctx.filter="grayscale(100%) contrast(135%)";ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
@@ -1477,7 +1477,7 @@ const offlineBtn=dailyButton(dp,"Reordenar desde última parada confirmada",asyn
  $("daily-map").onclick=()=>{dailyLegLayer.clearLayers();dp.style.display="none";const pts=daily.stops.filter(s=>!s.error&&!s.done).map(s=>[s.lat,s.lon]);if(pts.length)map.fitBounds(pts,{padding:[40,100],maxZoom:19})};
 $("daily-clear").onclick=()=>{if(confirm("¿Borrar la ruta diaria y el texto de la foto?")){daily={stops:[]};dailyOrigin=null;dailySave();$("daily-text").value="";$("daily-expected").value="";renderDaily();showOrigin();dm("Ruta borrada.")}};
 
-const buildInfo={"version":"v19","commit":"c9656b7","date":"2026-12-07"};
+const buildInfo={"version":"v20","commit":"0ffc202","date":"2026-12-08"};
 const userStreets=[{"name":"CALLE LAS LAJAS","official":"CALLE LAJA","area":"Aldea Blanca","misread":["LOS OJOS"],"confirmed":"2026-12-04"},{"name":"CALLE FRANCISCO JAVIER FUMERO MATOS","official":null,"area":"","confirmed":"2026-12-04"}];
 // Contrasta lecturas de una lista manuscrita con las calles reales del catálogo (CartoCiudad/IGN).
 // Nunca crea nombres: toda propuesta sale del catálogo y lo que no se puede asegurar queda en [REVISAR].
@@ -1777,7 +1777,7 @@ $("daily-consent").checked=true;$("daily-consent").closest("label").hidden=true;
 $("daily-vision-consent").closest("label").hidden=true;
 const privacy=document.createElement("p");privacy.className="note";privacy.textContent="Las direcciones y coordenadas se consultan en CartoCiudad y OSRM; las fotos solo van a tu PC. Nunca nombres ni códigos.";$("daily-consent").closest("label").after(privacy);
 const readAskingConsent=readDailyPhoto;
-readDailyPhoto=function(file){$("daily-vision-consent").checked=!!vision.endpoint;return readAskingConsent(file)};
+readDailyPhoto=function(file){$("daily-vision-consent").checked=true;return readAskingConsent(file)};
 // En el móvil el aviso quedaba fuera de pantalla: se coloca junto al botón pulsado.
 for(const id of ["daily-camera","daily-gallery","daily-run","daily-reorder"]){
  const b=$(id);b.addEventListener("click",()=>{const msg=$("daily-msg");(b.parentElement.classList.contains("row")?b.parentElement:b).after(msg);msg.scrollIntoView({block:"nearest"})});
