@@ -1,7 +1,7 @@
 """Auditoria gratuita HTTP/HTML: no mide posiciones ni apariciones en IA."""
 import argparse,datetime,json,pathlib,urllib.request,urllib.error,urllib.parse,xml.etree.ElementTree as ET
 from html.parser import HTMLParser
-SITES={"VecinosCanarios":"https://vecinoscanarios.onrender.com/","RMT Algo Lab":"https://rmt-algo-lab.pages.dev/","Apollo Servicios":"https://dedavid22.github.io/"}
+SITES={"VecinosCanarios":"https://vecinoscanarios.es/","RMT Algo Lab":"https://rmt-algo-lab.pages.dev/","Apollo Servicios":"https://dedavid22.github.io/"}
 class Doc(HTMLParser):
  def __init__(self):
   super().__init__();self.t=False;self.title=[];self.description=False;self.canonical=[];self.h1=0;self.lang="";self.jsonld=0;self.og=False;self.robots=[]
